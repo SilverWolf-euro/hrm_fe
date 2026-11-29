@@ -1,13 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { getLeaveRequestDetail } from "../services/leaveRequestService";
 import ApprovalTimeline, { FlowConfigErrorTag } from "./ApprovalTimeline";
-
-const STATUS_COLORS = {
-  "Chờ duyệt": "bg-gray-400 text-white",
-  "Đang duyệt": "bg-yellow-400 text-white",
-  "Đã duyệt": "bg-green-500 text-white",
-  "Từ chối": "bg-red-500 text-white",
-};
+import LeaveStatusPill from "./LeaveStatusPill";
+import { Modal } from "./ui";
 
 function mapStatus(status) {
   switch (status) {
@@ -55,91 +50,69 @@ export default function LeaveRequestDetailViewOnly({ code, onClose, currentUserC
     fetchDetail();
   }, [code]);
 
-  if (!localData) return (
-    <div className="fixed inset-0 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-lg p-6 min-w-[400px] relative">Đang tải...</div>
-    </div>
+  const title = (
+    <span className="flex items-center gap-3 flex-wrap">
+      Chi tiết đơn nghỉ # {localData?.applicationCode || code}
+      {localData && <LeaveStatusPill label={localData.status} />}
+    </span>
   );
+  const info = localData
+    ? [
+        ["Ngày tạo đơn", localData.createdDate],
+        ["Mã nhân viên", localData.employeeCode],
+        ["Họ và tên", localData.name],
+        ["Bộ phận", localData.department],
+        ["Loại nghỉ phép", localData.leaveType],
+        ["Số ngày nghỉ", localData.leaveDays],
+        ["Từ ngày", localData.fromDate || "-"],
+        ["Đến ngày", localData.toDate || "-"],
+      ]
+    : [];
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-lg p-8 min-w-[600px] max-w-2xl relative max-h-[92vh] overflow-y-auto">
-        <button className="absolute top-2 right-2 text-gray-500" onClick={onClose}>×</button>
-        <div className="flex justify-between items-center mb-4">
-          <div className="font-bold text-2xl">Chi tiết đơn nghỉ # {localData.applicationCode}</div>
-          <span className={`rounded px-3 py-1 text-base font-semibold ${STATUS_COLORS[localData.status]}`}>{localData.status}</span>
-        </div>
-        <div className="mb-6">
-          <div className="grid grid-cols-2 gap-x-8 gap-y-2">
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Ngày tạo đơn:</span>
-              <span className="font-semibold ml-2">{localData.createdDate}</span>
+    <Modal open title={title} width={720} onClose={onClose}>
+      {!localData ? (
+        <div className="py-10 text-center text-gray-400">Đang tải...</div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm m-0">
+            {info.map(([k, v]) => (
+              <div key={k} className="grid grid-cols-[130px_1fr] gap-2">
+                <dt className="text-gray-500">{k}</dt>
+                <dd className="m-0 font-semibold">{v ?? "-"}</dd>
+              </div>
+            ))}
+            <div className="grid grid-cols-[130px_1fr] gap-2 sm:col-span-2">
+              <dt className="text-gray-500">Lý do nghỉ phép</dt>
+              <dd className="m-0 font-semibold">{localData.leaveReason || "-"}</dd>
             </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Mã nhân viên:</span>
-              <span className="font-semibold ml-2">{localData.employeeCode}</span>
+          </dl>
+          <div>
+            <div className="font-semibold mb-2 flex items-center gap-2">
+              Tiến trình duyệt {localData.flowConfigError && <FlowConfigErrorTag />}
             </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Họ và tên:</span>
-              <span className="font-semibold ml-2">{localData.name}</span>
-            </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Bộ phận:</span>
-              <span className="font-semibold ml-2">{localData.department}</span>
-            </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Loại nghỉ phép:</span>
-              <span className="font-semibold ml-2">{localData.leaveType}</span>
-            </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Số ngày nghỉ:</span>
-              <span className="font-semibold ml-2">{localData.leaveDays}</span>
-            </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Từ ngày:</span>
-              <span className="font-semibold ml-2">{localData.fromDate || "-"}</span>
-            </div>
-            <div className="flex items-center text-base">
-              <span className="text-gray-500 w-36 text-left">Đến ngày:</span>
-              <span className="font-semibold ml-2">{localData.toDate || "-"}</span>
-            </div>
-            <div className="flex items-center text-base col-span-2">
-              <span className="text-gray-500 w-36 text-left">Lý do nghỉ phép:</span>
-              <span className="font-semibold ml-2">{localData.leaveReason || "-"}</span>
-            </div>
-          </div>
-        </div>
-        <div className="mb-4">
-          <div className="font-semibold mb-2 flex items-center gap-2">
-            Tiến trình duyệt {localData.flowConfigError && <FlowConfigErrorTag />}
-          </div>
-          {localData.flowVersion === "V2" ? (
-            <div className="max-h-[45vh] overflow-y-auto pr-1">
+            {localData.flowVersion === "V2" ? (
               <ApprovalTimeline steps={localData.approvalSteps} />
-            </div>
-          ) : (
-          <div className="flex flex-col gap-2">
-            {localData.approvalHistory && localData.approvalHistory.length > 0 ? (
-              localData.approvalHistory.map((step, idx) => (
-                <div key={idx} className="flex flex-col gap-0.5 border rounded p-2 bg-gray-50">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{step.position}</span>
-                    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_COLORS[step.status]}`}>{step.status}</span>
+            ) : localData.approvalHistory.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {localData.approvalHistory.map((step, idx) => (
+                  <div key={idx} className="flex flex-col gap-0.5 rounded-lg border border-[var(--color-border)] p-3 bg-gray-50 text-sm">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold">{step.position}</span>
+                      <LeaveStatusPill label={step.status} />
+                    </div>
+                    <div className="text-xs text-gray-700">Người duyệt: <b>{step.approverName}</b></div>
+                    <div className="text-xs text-gray-700">Ngày duyệt: <b>{step.approvalDate}</b></div>
+                    {step.comment && <div className="text-xs text-gray-700">Nhận xét: <b>{step.comment}</b></div>}
                   </div>
-                  <div className="text-xs text-gray-700 ml-2">Người duyệt: <span className="font-semibold">{step.approverName}</span></div>
-                  <div className="text-xs text-gray-700 ml-2">Ngày duyệt: <span className="font-semibold">{step.approvalDate}</span></div>
-                  {step.comment && (
-                    <div className="text-xs text-gray-700 ml-2">Nhận xét: <span className="font-semibold">{step.comment}</span></div>
-                  )}
-                </div>
-              ))
+                ))}
+              </div>
             ) : (
               <div className="text-xs text-gray-400">Chưa có tiến trình duyệt</div>
             )}
           </div>
-          )}
         </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }

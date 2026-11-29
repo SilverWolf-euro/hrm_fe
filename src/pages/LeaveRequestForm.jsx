@@ -2,19 +2,47 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { createLeaveRequest } from "../services/leaveRequestService";
 import { searchLeaveTypes } from "../services/leaveTypeService";
+import { PageHeader } from "../components/ui";
 
-export default function LeaveRequestForm() {
-  const navigate = useNavigate();
+// Lấy thông tin người gửi từ userInfo / access_token (giải mã Unicode chuẩn)
+function b64DecodeUnicode(str) {
+  return decodeURIComponent(
+    atob(str)
+      .split("")
+      .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+      .join("")
+  );
+}
+function getSender() {
+  try {
+    const userJson = localStorage.getItem("userInfo");
+    if (userJson) {
+      const user = JSON.parse(userJson);
+      return { name: user.FullName || "", dept: user.Department || "" };
+    }
+    const accessToken = localStorage.getItem("accessToken");
+    if (accessToken) {
+      const payload = JSON.parse(b64DecodeUnicode(accessToken.split(".")[1]));
+      return { name: payload.name || payload.FullName || "", dept: payload.Department || "" };
+    }
+  } catch (e) {
+    console.log("Error parsing user info", e);
+  }
+  return { name: "", dept: "" };
+}
+
+// Form tạo đơn nghỉ: dùng trong popup (Đơn nghỉ của tôi) và trang /leave-request-form cũ
+export function LeaveRequestFormBody({ onCancel, onSuccess }) {
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [leaveCategory, setLeaveCategory] = useState("");
   const [form, setForm] = useState({
-    leaveType: "", // sẽ là leave_id
+    leaveType: "", // leave_id
     fromDate: "",
     toDate: "",
-    // Block cho 1 ngày
+    // 1 ngày
     singleDayType: "full",
     singleHalfType: "morning",
-    // Block cho nhiều ngày
+    // nhiều ngày
     firstDayType: "full",
     firstHalfType: "morning",
     lastDayType: "full",
@@ -23,8 +51,9 @@ export default function LeaveRequestForm() {
     file: null,
   });
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [sender] = useState(getSender);
 
-  // Lấy danh sách loại nghỉ phép
   useEffect(() => {
     async function fetchLeaveTypesByCategory() {
       if (!leaveCategory) {
@@ -33,13 +62,8 @@ export default function LeaveRequestForm() {
       }
       try {
         const res = await searchLeaveTypes({ leave_type: leaveCategory });
-        if (res && Array.isArray(res.data)) {
-          setLeaveTypes(res.data.filter(t => t.leave_code !== "TN"));
-        } else if (Array.isArray(res)) {
-          setLeaveTypes(res.filter(t => t.leave_code !== "TN"));
-        } else {
-          setLeaveTypes([]);
-        }
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setLeaveTypes(list.filter((t) => t.leave_code !== "TN"));
       } catch {
         setLeaveTypes([]);
       }
@@ -49,90 +73,67 @@ export default function LeaveRequestForm() {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    // Logic đặc biệt cho firstDayType và lastDayType
     if (name === "firstDayType" && value === "half") {
-      setForm((prev) => ({
-        ...prev,
-        firstDayType: "half",
-        firstHalfType: "afternoon", // Mặc định buổi chiều
-      }));
+      setForm((prev) => ({ ...prev, firstDayType: "half", firstHalfType: "afternoon" }));
       return;
     }
     if (name === "lastDayType" && value === "half") {
-      setForm((prev) => ({
-        ...prev,
-        lastDayType: "half",
-        lastHalfType: "morning", // Mặc định buổi sáng
-      }));
+      setForm((prev) => ({ ...prev, lastDayType: "half", lastHalfType: "morning" }));
       return;
     }
-    setForm((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+    setForm((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
   };
 
-  // const handleFileChange = (e) => {
-  //   setForm((prev) => ({ ...prev, file: e.target.files[0] }));
-  // };
-
-  // Tính số ngày nghỉ dựa trên lựa chọn
   const calcDays = () => {
     if (!form.fromDate || !form.toDate) return 0;
     const from = new Date(form.fromDate);
     const to = new Date(form.toDate);
     if (from > to) return 0;
-    if (form.fromDate === form.toDate) {
-      return form.singleDayType === "full" ? 1 : 0.5;
-    } else {
-      const diff = Math.round((to - from) / (1000 * 60 * 60 * 24));
-      let total = 0;
-      // Ngày đầu
-      total += form.firstDayType === "full" ? 1 : 0.5;
-      // Ngày cuối
-      total += form.lastDayType === "full" ? 1 : 0.5;
-      // Các ngày giữa
-      if (diff > 1) total += diff - 1;
-      return total;
-    }
+    if (form.fromDate === form.toDate) return form.singleDayType === "full" ? 1 : 0.5;
+    const diff = Math.round((to - from) / (1000 * 60 * 60 * 24));
+    let total = 0;
+    total += form.firstDayType === "full" ? 1 : 0.5;
+    total += form.lastDayType === "full" ? 1 : 0.5;
+    if (diff > 1) total += diff - 1;
+    return total;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!form.leaveType || !form.fromDate || !form.toDate || !form.reason.trim()) {
       setError("Vui lòng nhập đầy đủ thông tin bắt buộc, bao gồm lý do nghỉ.");
       return;
     }
+    if (form.fromDate > form.toDate) {
+      setError("Đến ngày phải lớn hơn hoặc bằng Từ ngày.");
+      return;
+    }
     setError("");
-    // Chuẩn bị FormData
     const formData = new FormData();
-    // Map các trường FE sang API
     formData.append("leave_id", form.leaveType);
     formData.append("from_date", form.fromDate);
     formData.append("to_date", form.toDate);
-    // Xử lý session (AM/PM) cho từng trường hợp
     if (form.fromDate === form.toDate) {
-      // 1 ngày
       if (form.singleDayType === "full") {
         formData.append("start_session", "AM");
         formData.append("end_session", "PM");
       } else {
-        formData.append("start_session", form.singleHalfType === "morning" ? "AM" : "PM");
-        formData.append("end_session", form.singleHalfType === "morning" ? "AM" : "PM");
+        const s = form.singleHalfType === "morning" ? "AM" : "PM";
+        formData.append("start_session", s);
+        formData.append("end_session", s);
       }
     } else {
-      // Nhiều ngày
       formData.append("start_session", form.firstDayType === "full" ? "AM" : "PM");
       formData.append("end_session", form.lastDayType === "full" ? "PM" : "AM");
     }
     formData.append("reason", form.reason);
-    if (form.file) {
-      formData.append("attachments", form.file);
-    }
+    if (form.file) formData.append("attachments", form.file);
+
+    setSaving(true);
     try {
       await createLeaveRequest(formData);
-      alert("Gửi đơn nghỉ thành công!");
-      navigate("/leave-requests-sent");
+      onSuccess && onSuccess();
     } catch (err) {
       const data = err?.response?.data;
       if (data?.code === "APPROVAL_FLOW_CONFIG_ERROR") {
@@ -141,160 +142,152 @@ export default function LeaveRequestForm() {
       } else {
         setError(data?.message || "Gửi đơn thất bại. Vui lòng thử lại!");
       }
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Xác định hiển thị block nào
   const isSingleDay = form.fromDate && form.toDate && form.fromDate === form.toDate;
-
-  // Lấy thông tin user từ access_token (JWT) - giải mã Unicode chuẩn
-  function b64DecodeUnicode(str) {
-    return decodeURIComponent(
-      atob(str)
-        .split('')
-        .map(function(c) {
-          return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        })
-        .join('')
-    );
-  }
-  let senderName = "";
-  let senderDept = "";
-  try {
-    const userJson = localStorage.getItem("userInfo");
-    if (userJson) {
-      const user = JSON.parse(userJson);
-      senderName = user.FullName || "";
-      senderDept = user.Department || "";
-      console.log("userInfo:", user);
-      console.log("senderDept:", senderDept);
-    } else {
-      // Nếu không có userInfo, thử lấy từ access_token
-      const accessToken = localStorage.getItem("accessToken");
-      if (accessToken) {
-        const payload = JSON.parse(b64DecodeUnicode(accessToken.split(".")[1]));
-        senderName = payload.name || payload.FullName || "";
-        senderDept = payload.Department || "";
-        console.log("accessToken payload:", payload);
-        console.log("senderDept:", senderDept);
-      }
-    }
-  } catch (e) { console.log("Error parsing user info", e); }
+  const radio = (name, value, label) => (
+    <label className="flex items-center gap-1.5 cursor-pointer">
+      <input type="radio" name={name} value={value} checked={form[name] === value} onChange={handleChange} /> {label}
+    </label>
+  );
+  const box = "rounded-lg border border-[var(--color-border)] p-3 text-sm";
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-xl mx-auto p-6 bg-white rounded shadow">
-      <h2 className="text-xl font-bold mb-4">Tạo đơn nghỉ </h2>
-      <div className="mb-2 text-gray-700 text-sm">
-        Người gửi: <b>{senderName}</b> &nbsp;|&nbsp; Phòng ban: <b>{senderDept}</b>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div className="text-sm text-gray-600">
+        Người gửi: <b>{sender.name}</b> &nbsp;|&nbsp; Phòng ban: <b>{sender.dept}</b>
       </div>
-      <div className="mb-4">
-        <label className="block mb-1 font-medium">Nhóm loại nghỉ <span className="text-red-500">*</span></label>
-        <select
-          name="leaveCategory"
-          value={leaveCategory}
-          onChange={e => {
-            setLeaveCategory(e.target.value);
-            setForm(prev => ({ ...prev, leaveType: "" }));
-          }}
-          className="w-full border rounded px-3 py-2"
-        >
-          <option value="">--Chọn nhóm loại nghỉ--</option>
-          <option value="PAID">Hưởng lương</option>
-          <option value="UNPAID">Không hưởng lương</option>
-          <option value="BENEFIT">Nghỉ chế độ</option>
-        </select>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="hrm-label">
+            Nhóm loại nghỉ<span className="hrm-required">*</span>
+          </label>
+          <select
+            name="leaveCategory"
+            value={leaveCategory}
+            onChange={(e) => {
+              setLeaveCategory(e.target.value);
+              setForm((prev) => ({ ...prev, leaveType: "" }));
+            }}
+            className="hrm-select"
+          >
+            <option value="">--Chọn nhóm loại nghỉ--</option>
+            <option value="PAID">Hưởng lương</option>
+            <option value="UNPAID">Không hưởng lương</option>
+            <option value="BENEFIT">Nghỉ chế độ</option>
+          </select>
+        </div>
+        <div>
+          <label className="hrm-label">
+            Loại nghỉ<span className="hrm-required">*</span>
+          </label>
+          <select name="leaveType" value={form.leaveType} onChange={handleChange} className="hrm-select" disabled={!leaveCategory}>
+            <option value="">--Chọn loại nghỉ--</option>
+            {leaveTypes.map((type) => (
+              <option key={type.leave_id} value={type.leave_id}>
+                {type.leave_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="hrm-label">
+            Từ ngày<span className="hrm-required">*</span>
+          </label>
+          <input type="date" name="fromDate" value={form.fromDate} onChange={handleChange} className="hrm-input" />
+        </div>
+        <div>
+          <label className="hrm-label">
+            Đến ngày<span className="hrm-required">*</span>
+          </label>
+          <input type="date" name="toDate" value={form.toDate} min={form.fromDate || undefined} onChange={handleChange} className="hrm-input" />
+        </div>
       </div>
-      <div className="mb-4">
-        <label className="block mb-1 font-medium">Loại nghỉ <span className="text-red-500">*</span></label>
-        <select name="leaveType" value={form.leaveType} onChange={handleChange} className="w-full border rounded px-3 py-2" disabled={!leaveCategory}>
-          <option value="">--Chọn loại nghỉ--</option>
-          {leaveTypes.map(type => (
-            <option key={type.leave_id} value={type.leave_id}>{type.leave_name}</option>
-          ))}
-        </select>
-      </div>
-      <div className="mb-4">
-        <label className="block mb-1 font-medium">Từ ngày <span className="text-red-500">*</span></label>
-        <input type="date" name="fromDate" value={form.fromDate} onChange={handleChange} className="w-full border rounded px-3 py-2" />
-      </div>
-      <div className="mb-4">
-        <label className="block mb-1 font-medium">Đến ngày <span className="text-red-500">*</span></label>
-        <input type="date" name="toDate" value={form.toDate} onChange={handleChange} className="w-full border rounded px-3 py-2" />
-      </div>
-      {/* Block chọn hình thức nghỉ */}
-      {form.fromDate && form.toDate && (
-        isSingleDay ? (
-          <div className="mb-4 border rounded p-3">
-            <div className="font-medium mb-2">Hình thức nghỉ</div>
-            <div className="flex items-center gap-4">
-              <label>
-                <input type="radio" name="singleDayType" value="full" checked={form.singleDayType === "full"} onChange={handleChange} /> Cả ngày
-              </label>
-              <label>
-                <input type="radio" name="singleDayType" value="half" checked={form.singleDayType === "half"} onChange={handleChange} /> Nửa ngày
-              </label>
+
+      {form.fromDate &&
+        form.toDate &&
+        (isSingleDay ? (
+          <div className={box}>
+            <div className="font-semibold mb-2">Hình thức nghỉ</div>
+            <div className="flex items-center gap-5">
+              {radio("singleDayType", "full", "Cả ngày")}
+              {radio("singleDayType", "half", "Nửa ngày")}
             </div>
             {form.singleDayType === "half" && (
-              <div className="mt-2">
-                <label className="mr-2">
-                  <input type="radio" name="singleHalfType" value="morning" checked={form.singleHalfType === "morning"} onChange={handleChange} /> Buổi sáng
-                </label>
-                <label>
-                  <input type="radio" name="singleHalfType" value="afternoon" checked={form.singleHalfType === "afternoon"} onChange={handleChange} /> Buổi chiều
-                </label>
+              <div className="flex items-center gap-5 mt-2">
+                {radio("singleHalfType", "morning", "Buổi sáng")}
+                {radio("singleHalfType", "afternoon", "Buổi chiều")}
               </div>
             )}
           </div>
         ) : (
-          <>
-            <div className="mb-4 border rounded p-3">
-              <div className="font-medium mb-2">Ngày đầu ({form.fromDate}):</div>
-              <div className="flex items-center gap-4">
-                <label>
-                  <input type="radio" name="firstDayType" value="full" checked={form.firstDayType === "full"} onChange={handleChange} /> Cả ngày
-                </label>
-                <label>
-                  <input type="radio" name="firstDayType" value="half" checked={form.firstDayType === "half"} onChange={handleChange} /> Nửa ngày (Buổi chiều)
-                </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={box}>
+              <div className="font-semibold mb-2">Ngày đầu ({form.fromDate})</div>
+              <div className="flex flex-col gap-1.5">
+                {radio("firstDayType", "full", "Cả ngày")}
+                {radio("firstDayType", "half", "Nửa ngày (Buổi chiều)")}
               </div>
-              {/* Không hiện chọn sáng/chiều cho nhiều ngày, chỉ mặc định */}
             </div>
-            <div className="mb-4 border rounded p-3">
-              <div className="font-medium mb-2">Ngày cuối ({form.toDate}):</div>
-              <div className="flex items-center gap-4">
-                <label>
-                  <input type="radio" name="lastDayType" value="full" checked={form.lastDayType === "full"} onChange={handleChange} /> Cả ngày
-                </label>
-                <label>
-                  <input type="radio" name="lastDayType" value="half" checked={form.lastDayType === "half"} onChange={handleChange} /> Nửa ngày (Buổi sáng)
-                </label>
+            <div className={box}>
+              <div className="font-semibold mb-2">Ngày cuối ({form.toDate})</div>
+              <div className="flex flex-col gap-1.5">
+                {radio("lastDayType", "full", "Cả ngày")}
+                {radio("lastDayType", "half", "Nửa ngày (Buổi sáng)")}
               </div>
-              {/* Không hiện chọn sáng/chiều cho nhiều ngày, chỉ mặc định */}
             </div>
-            <div className="mb-2 text-sm text-gray-600">Các ngày giữa sẽ mặc định là cả ngày.</div>
-          </>
-        )
-      )}
-      <div className="mb-4">
-        <div className="mb-2 text-blue-700 font-semibold">Tổng số ngày nghỉ: {calcDays()}</div>
-        <label className="block mb-1 font-medium">Lý do nghỉ<span className="text-red-500">*</span></label>
-        <textarea name="reason" value={form.reason} onChange={handleChange} className="w-full border rounded px-3 py-2" />
+            <div className="sm:col-span-2 text-xs text-gray-500">Các ngày giữa mặc định là cả ngày.</div>
+          </div>
+        ))}
+
+      <div className="text-sm font-semibold" style={{ color: "var(--color-primary)" }}>
+        Tổng số ngày nghỉ: {calcDays()}
       </div>
-      {/* <div className="mb-4">
-        <label className="block mb-1 font-medium">Đính kèm file</label>
-        <input type="file" onChange={handleFileChange} className="w-full" />
-      </div> */}
-      {error && <div className="text-red-500 mb-4">{error}</div>}
-      <div className="flex justify-between">
-        <button
-          type="button"
-          className="px-4 py-2 rounded bg-gray-300 hover:bg-gray-400"
-          onClick={() => navigate("/leave-requests-sent")}
-        >
+      <div>
+        <label className="hrm-label">
+          Lý do nghỉ<span className="hrm-required">*</span>
+        </label>
+        <textarea
+          name="reason"
+          value={form.reason}
+          onChange={handleChange}
+          rows={3}
+          className="hrm-input"
+          style={{ height: "auto", minHeight: 84, paddingTop: 8 }}
+        />
+      </div>
+      {error && <div className="hrm-alert-error">{error}</div>}
+      <div className="hrm-form-footer">
+        <button type="button" className="hrm-btn hrm-btn-secondary" onClick={onCancel} disabled={saving}>
           Hủy
         </button>
-        <button type="submit" className="px-6 py-2 rounded bg-blue-600 text-white hover:bg-blue-700">Gửi đơn</button>
+        <button type="submit" className="hrm-btn hrm-btn-primary" disabled={saving}>
+          {saving && <span className="hrm-spinner" />}
+          Gửi đơn
+        </button>
       </div>
     </form>
+  );
+}
+
+// Trang cũ /leave-request-form (giữ cho link cũ)
+export default function LeaveRequestForm() {
+  const navigate = useNavigate();
+  return (
+    <div className="max-w-2xl">
+      <PageHeader title="Tạo đơn nghỉ" />
+      <div className="hrm-card hrm-modal-body">
+        <LeaveRequestFormBody
+          onCancel={() => navigate("/leave-requests-sent")}
+          onSuccess={() => {
+            alert("Gửi đơn nghỉ thành công!");
+            navigate("/leave-requests-sent");
+          }}
+        />
+      </div>
+    </div>
   );
 }

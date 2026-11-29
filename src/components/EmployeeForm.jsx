@@ -110,7 +110,8 @@ const initialEmployee = {
   created_at: "",
 };
 
-// Các trường chỉ có trên giao diện — backend chưa có cột nên KHÔNG gửi API (giống form cũ)
+// Các trường quản lý riêng trên giao diện; được gửi kèm payload khi lưu
+// (same_address chỉ dùng trên giao diện)
 const initialUiOnly = {
   ethnicity: "",
   religion: "",
@@ -478,11 +479,17 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     });
     next.graduation_year = profile.graduation_year ? String(profile.graduation_year) : "";
     next.insurance_amount = digits(profile.insurance_amount);
+    // Dropdown dùng mã (POSITION / DEPARTMENT) → lấy mã từ API, fallback tên cũ
+    next.position_title = profile.position_id || profile.position_title || "";
+    next.department_name = profile.department_id || profile.department_name || "";
     setEmployee(next);
     setUi({
       ...initialUiOnly,
       ethnicity: profile.ethnicity || "",
       religion: profile.religion || "",
+      start_date: fmtDate(profile.start_date),
+      contract_term_months: profile.contract_term_months != null ? String(profile.contract_term_months) : "",
+      insurance_months: profile.insurance_months != null ? String(profile.insurance_months) : "",
       resign_date: fmtDate(profile.resign_date),
       same_address: !!profile.permanent_address && profile.permanent_address === profile.temporary_address,
     });
@@ -613,6 +620,8 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
   // Trả về { text, tab } để mở đúng tab có lỗi
   const validate = () => {
     if (!employee.full_name.trim()) return { text: "Vui lòng nhập Họ và tên.", tab: "s1" };
+    if (!String(employee.position_title || "").trim()) return { text: "Vui lòng chọn Chức danh / vị trí.", tab: "s3" };
+    if (!String(employee.department_name || "").trim()) return { text: "Vui lòng chọn Phòng / Bộ phận.", tab: "s3" };
     for (const [key, cols, label, tab, subTab] of tables) {
       const bad = lists[key].some((r) => r._dirty && cols.some((c) => c.required && !String(r[c.key] ?? "").trim()));
       if (bad) return { text: `${label}: còn dòng thiếu thông tin bắt buộc (*).`, tab, subTab };
@@ -681,6 +690,12 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
         official_date: utcISO(employee.official_date),
         insurance_date: utcISO(employee.insurance_date),
         health_insur_expire: utcISO(employee.health_insur_expire),
+        ethnicity: ui.ethnicity.trim(),
+        religion: ui.religion.trim(),
+        start_date: utcISO(ui.start_date),
+        resign_date: utcISO(ui.resign_date),
+        contract_term_months: ui.contract_term_months !== "" && !isIndefinite ? Number(ui.contract_term_months) : null,
+        insurance_months: ui.insurance_months !== "" ? Number(ui.insurance_months) : null,
         graduation_year: employee.graduation_year ? Number(employee.graduation_year) : null,
         insurance_amount: employee.insurance_amount ? Number(digits(employee.insurance_amount)) : null,
         image_path: "",
@@ -722,7 +737,8 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
       if (error?.response) {
         text += ` (Status ${error.response.status})`;
         const d = error.response.data;
-        if (d) text += ` ${typeof d === "string" ? d : JSON.stringify(d)}`;
+        if (d?.message) text += ` ${d.message}`;
+        else if (d) text += ` ${typeof d === "string" ? d : JSON.stringify(d)}`;
       } else if (error?.message) {
         text += ` ${error.message}`;
       }
@@ -1063,13 +1079,13 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                   <Field label="Mã nhân viên" htmlFor="attendance_code">
                     <input id="attendance_code" name="attendance_code" value={employee.attendance_code} onChange={handleChange} className={inputCls} />
                   </Field>
-                  <Field label="Chức danh / vị trí" htmlFor="position_title">
+                  <Field label="Chức danh / vị trí" htmlFor="position_title" required>
                     <FilterSelect id="position_title" name="position_title" value={employee.position_title} options={getOptions("POSITION")} onChange={handleChange} />
                   </Field>
                   <Field label="Cấp bậc" htmlFor="rank">
                     <input id="rank" name="rank" value={employee.rank} onChange={handleChange} placeholder="VD: Bậc 2" className={inputCls} />
                   </Field>
-                  <Field label="Phòng / Bộ phận" htmlFor="department_name">
+                  <Field label="Phòng / Bộ phận" htmlFor="department_name" required>
                     <FilterSelect id="department_name" name="department_name" value={employee.department_name} options={getOptions("DEPARTMENT")} onChange={handleChange} />
                   </Field>
                   <Field label="Địa điểm làm việc" htmlFor="work_location">

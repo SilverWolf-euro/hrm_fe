@@ -118,6 +118,61 @@
   opacity: 0.35;
   cursor: not-allowed;
 }
+.hrm-icon-btn.is-danger {
+  color: var(--color-danger);
+}
+.hrm-icon-btn.is-danger:hover:not(:disabled) {
+  background: #fee2e2;
+}
+.hrm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------- Màn danh sách: bảng cuộn trong khung, phân trang cố định ở footer ---------- */
+.hrm-list-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.hrm-list-card .hrm-table-wrap {
+  border: none;
+  border-radius: 0;
+  max-height: calc(100vh - 290px);
+  min-height: 160px;
+}
+.hrm-list-card .hrm-pagination {
+  border-top: 1px solid var(--color-border);
+  padding: 10px 16px;
+  background: #fff;
+}
+/* Footer của form đặt trong .hrm-modal-body (Modal footer={null}) */
+.hrm-modal-body .hrm-form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 4px -20px -20px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-border);
+  background: #fff;
+  position: sticky;
+  bottom: -20px;
+}
+.hrm-link {
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+.hrm-link:hover {
+  text-decoration: underline;
+}
 
 /* ---------- Form controls ---------- */
 .hrm-input,
@@ -295,6 +350,14 @@
 .hrm-pill-danger {
   background: #fee2e2;
   color: var(--color-danger);
+}
+.hrm-pill-warning {
+  background: #fef3c7;
+  color: #b45309;
+}
+.hrm-pill-orange {
+  background: #ffedd5;
+  color: #c2410c;
 }
 .hrm-count-badge {
   display: inline-flex;

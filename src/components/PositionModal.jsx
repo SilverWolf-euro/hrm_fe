@@ -150,7 +150,10 @@ export default function PositionModal({ open, positionId, onClose, onSaved }) {
           </label>
           {showUsageWarning && (
             <div className="hrm-alert-warning">
-              Chức vụ đang được dùng trong {meta.usedInFlows} luồng duyệt. Thay đổi cấp bậc có thể ảnh hưởng tới luồng duyệt.
+              Chức vụ đang được dùng trong {meta.usedInFlows} luồng duyệt.{" "}
+              {initial.isActive && !form.isActive
+                ? "Ngừng hoạt động chức vụ có thể khiến đơn không tìm được người duyệt (hệ thống sẽ báo lỗi khi gửi đơn). Bạn vẫn có thể lưu."
+                : "Thay đổi cấp bậc có thể ảnh hưởng tới luồng duyệt."}
             </div>
           )}
           <button type="submit" hidden />

@@ -1,18 +1,20 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { EyeIcon } from "@heroicons/react/24/outline";
+// Quản trị › Chấm công - Tính lương › Phân ca làm việc
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import workShiftService from "../services/workShiftService";
 import WorkShiftDetailPopup from "../components/WorkShiftDetailPopup";
 import employeeService from "../services/employeeService";
 import { getDepartments } from "../services/departmentService";
+import { ShiftAssignmentForm } from "./ShiftAssignmentPage";
+import { Icon, ListCard, Modal, PageHeader, RowActions, SearchInput, TableBodyState, parseApiError, toast, usePaged } from "../components/ui";
 
+const PAGE_SIZE = 20;
 const UNIT_OPTIONS = [
   { label: "Tất cả đơn vị", value: "ALL" },
   { label: "Văn phòng", value: "2" },
   { label: "Nhà máy", value: "4" },
 ];
 const STATUS_OPTIONS = [
-  { label: "Tất cả", value: "ALL" },
+  { label: "Tất cả trạng thái", value: "ALL" },
   { label: "Đang áp dụng", value: "active" },
   { label: "Chưa áp dụng", value: "inactive" },
   { label: "Hết hiệu lực", value: "expired" },
@@ -22,9 +24,9 @@ function getStatus(rule) {
   const now = new Date();
   const from = new Date(rule.effective_from);
   const to = rule.effective_to ? new Date(rule.effective_to) : null;
-  if (to && now > to) return { label: "Hết hiệu lực", color: "gray" };
-  if (now < from) return { label: "Chưa áp dụng", color: "blue" };
-  return { label: "Đang áp dụng", color: "green" };
+  if (to && now > to) return { key: "expired", label: "Hết hiệu lực", cls: "hrm-pill-muted" };
+  if (now < from) return { key: "inactive", label: "Chưa áp dụng", cls: "hrm-pill-primary" };
+  return { key: "active", label: "Đang áp dụng", cls: "hrm-pill-success" };
 }
 
 function getApplyType(rule) {
@@ -41,199 +43,183 @@ function getUnitLabel(scope) {
   return scope || "-";
 }
 
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("vi-VN") : "");
 
 export default function WorkShiftRuleList() {
-  const navigate = useNavigate();
   const [rules, setRules] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [unit, setUnit] = useState("ALL");
   const [status, setStatus] = useState("ALL");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const pageSize = 10;
-  // Popup state
-  const [popupOpen, setPopupOpen] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
   const [selectedRule, setSelectedRule] = useState(null);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await workShiftService.getWorkShiftRuleList();
+      setRules(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setRules([]);
+      toast.error(parseApiError(err, "Không tải được danh sách phân ca").message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  // Debounce fetchEmployees, nhận work_location
-  const fetchEmployees = (() => {
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Debounce tìm nhân viên cho popup chi tiết
+  const fetchEmployees = useMemo(() => {
     let timeout = null;
     return (search = "", work_location = "") => {
       if (timeout) clearTimeout(timeout);
-      return new Promise(resolve => {
+      return new Promise((resolve) => {
         timeout = setTimeout(() => {
-          employeeService.getList({ attendance_code: "", full_name: search, work_location })
-            .then(data => resolve(data))
+          employeeService
+            .getList({ attendance_code: "", full_name: search, work_location })
+            .then(resolve)
             .catch(() => resolve([]));
         }, 400);
       });
     };
-  })();
+  }, []);
 
   const fetchDepartments = async (search = "") => {
-    // getDepartments không có search, filter phía FE nếu cần
     try {
       const data = await getDepartments();
       if (!search) return data;
       const s = search.toLowerCase();
-      return data.filter(d =>
-        (d.name_vi && d.name_vi.toLowerCase().includes(s)) ||
-        (d.name_en && d.name_en.toLowerCase().includes(s)) ||
-        (d.name && d.name.toLowerCase().includes(s))
-      );
+      return data.filter((d) => [d.name_vi, d.name_en, d.name].some((v) => v && v.toLowerCase().includes(s)));
     } catch {
       return [];
     }
   };
 
-  const handleEditClick = (rule) => {
-    setSelectedRule(rule);
-    setPopupOpen(true);
-  };
-  const handlePopupClose = () => {
-    setPopupOpen(false);
-    setSelectedRule(null);
-  };
-  const [popupMessage, setPopupMessage] = useState("");
-  const [popupLoading, setPopupLoading] = useState(false);
-  const handlePopupSubmit = async (data) => {
-    setPopupLoading(true);
-    setPopupMessage("");
-    try {
-      await workShiftService.generateWorkShiftDetail(data);
-      setPopupMessage("Tạo chi tiết phân ca thành công!");
-      setTimeout(() => {
-        setPopupOpen(false);
-        setSelectedRule(null);
-        setPopupMessage("");
-      }, 1200);
-    } catch (err) {
-      setPopupMessage("Có lỗi khi tạo chi tiết phân ca!");
-      setPopupLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    workShiftService.getWorkShiftRuleList().then(res => {
-      console.log("API data", res);
-      setRules(Array.isArray(res.data) ? res.data : []);
+  const filtered = useMemo(() => {
+    const s = keyword.trim().toLowerCase();
+    return rules.filter((rule) => {
+      if (unit !== "ALL" && rule.apply_scope !== unit) return false;
+      if (status !== "ALL" && getStatus(rule).key !== status) return false;
+      if (s) {
+        const hay = [rule.id, rule.shift_id, rule.shift_code, rule.shift_name, getUnitLabel(rule.apply_scope)];
+        if (!hay.some((v) => String(v || "").toLowerCase().includes(s))) return false;
+      }
+      return true;
     });
-  }, []);
+  }, [rules, unit, status, keyword]);
+  const { page, setPage, total, pageItems } = usePaged(filtered, PAGE_SIZE, [unit, status, keyword]);
 
-  // Filter logic
-  const filtered = rules.filter(rule => {
-    let ok = true;
-    if (unit !== "ALL" && getUnitLabel(rule.apply_scope) !== getUnitLabel(unit)) ok = false;
-    if (status !== "ALL") {
-      const st = getStatus(rule).label;
-      if (status === "active" && st !== "Đang áp dụng") ok = false;
-      if (status === "inactive" && st !== "Chưa áp dụng") ok = false;
-      if (status === "expired" && st !== "Hết hiệu lực") ok = false;
+  const handleDelete = async (rule) => {
+    if (!window.confirm("Bạn có chắc chắn muốn xóa phân ca này không?")) return;
+    try {
+      await workShiftService.deleteWorkShiftRule(rule.id);
+      toast.success("Xóa phân ca thành công");
+      load();
+    } catch (err) {
+      toast.error(parseApiError(err, "Có lỗi khi xóa phân ca").message);
     }
-    if (search) {
-      const s = search.toLowerCase();
-          if (!rule.id?.toLowerCase().includes(s) && !getUnitLabel(rule.apply_scope).toLowerCase().includes(s)) ok = false;
-    }
-    return ok;
-  });
-
-  // Pagination
-  const total = filtered.length;
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  };
 
   return (
-    <div className="bg-white p-6 rounded shadow mt-8">
-      <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-bold">Danh sách phân ca làm việc</h2>
-        <button
-          className="bg-blue-600 text-white px-4 py-2 rounded"
-          onClick={() => navigate("/shift-assignment")}
-        >
-          + Phân ca
-        </button>
-      </div>
-      <div className="flex gap-4 mb-4">
-        <select className="border rounded px-2 py-1" value={unit} onChange={e => { setUnit(e.target.value); setPage(1); }}>
-          {UNIT_OPTIONS.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
+    <div>
+      <PageHeader
+        title="Danh sách phân ca làm việc"
+        actions={
+          <button className="hrm-btn hrm-btn-primary" onClick={() => setShowCreate(true)}>
+            <Icon.Plus /> Phân ca
+          </button>
+        }
+      />
+
+      <div className="hrm-filterbar">
+        <select className="hrm-select" value={unit} onChange={(e) => setUnit(e.target.value)}>
+          {UNIT_OPTIONS.map((u) => (
+            <option key={u.value} value={u.value}>
+              {u.label}
+            </option>
+          ))}
         </select>
-        <select className="border rounded px-2 py-1" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
-          {STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+        <select className="hrm-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {STATUS_OPTIONS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
         </select>
-        <input className="border rounded px-2 py-1 flex-1" placeholder="Tên ca, đơn vị..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
+        <SearchInput value={keyword} placeholder="Tìm theo ca, đơn vị..." onChange={setKeyword} />
       </div>
-      <table className="w-full border rounded mb-2">
-        <thead>
-          <tr className="bg-gray-100">
-            <th className="p-2 border">STT</th>
-            <th className="p-2 border">Ca làm việc</th>
-            <th className="p-2 border">Đơn vị áp dụng</th>
-            <th className="p-2 border">Thời gian áp dụng</th>
-            <th className="p-2 border">Đối tượng áp dụng</th>
-            <th className="p-2 border">Trạng thái</th>
-            <th className="p-2 border">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody>
-          {paged.length === 0 && <tr><td colSpan={7} className="text-center p-4">Không có dữ liệu</td></tr>}
-          {paged.map((rule, idx) => {
-            const statusObj = getStatus(rule);
-            return (
-              <tr key={rule.id}>
-                <td className="p-2 border text-center">{(page - 1) * pageSize + idx + 1}</td>
-                <td className="p-2 border text-blue-600 underline cursor-pointer">{rule.shift_name || rule.shift_code || rule.shift_id}</td>
-                <td className="p-2 border">{getUnitLabel(rule.apply_scope)}</td>
-                <td className="p-2 border">{new Date(rule.effective_from).toLocaleDateString()} {rule.effective_to ? ' - ' + new Date(rule.effective_to).toLocaleDateString() : ''}</td>
-                <td className="p-2 border">{getApplyType(rule)}</td>
-                <td className="p-2 border">
-                  <span
-                    className="px-2 py-1 rounded text-xs"
-                    style={{
-                      background: statusObj.color === "green" ? "#bbf7d0" : statusObj.color === "blue" ? "#dbeafe" : "#e5e7eb",
-                      color: statusObj.color === "green" ? "#166534" : statusObj.color === "blue" ? "#1e40af" : "#374151"
-                    }}
-                  >
-                    {statusObj.label}
-                  </span>
-                </td>
-                <td className="p-2 border text-center">
-                  <button className="text-blue-600 hover:text-blue-800 mr-2 align-middle" title="Xem" onClick={() => handleEditClick(rule)}>
-                    <EyeIcon className="w-5 h-5" />
-                  </button>
-                  <button className="text-red-600" onClick={async () => {
-                    if (window.confirm('Bạn có chắc chắn muốn xóa ca này không?')) {
-                      try {
-                        await workShiftService.deleteWorkShiftRule(rule.id);
-                        setRules(rules => rules.filter(r => r.id !== rule.id));
-                        alert('Xóa ca thành công!');
-                      } catch (err) {
-                        alert('Có lỗi khi xóa ca!');
-                      }
-                    }
-                  }}>🗑️</button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="flex justify-end items-center mt-2">
-        <div className="flex gap-2">
-          <button disabled={page === 1} onClick={() => setPage(page - 1)} className="px-2 py-1 border rounded disabled:opacity-50">Trang trước</button>
-          <span>{page}</span>
-          <button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)} className="px-2 py-1 border rounded disabled:opacity-50">Trang sau</button>
-        </div>
-      </div>
-      {/* Popup work shift detail */}
+
+      <ListCard page={page} size={PAGE_SIZE} total={total} onPageChange={setPage} unit="phân ca">
+        <table className="hrm-table">
+          <thead>
+            <tr>
+              <th style={{ width: 64 }}>STT</th>
+              <th style={{ width: 140 }}>Ca làm việc</th>
+              <th>Đơn vị áp dụng</th>
+              <th>Thời gian áp dụng</th>
+              <th>Đối tượng áp dụng</th>
+              <th style={{ width: 160 }}>Trạng thái</th>
+              <th style={{ width: 110 }}>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            <TableBodyState loading={loading} empty={!pageItems.length} colSpan={7} />
+            {!loading &&
+              pageItems.map((rule, idx) => {
+                const st = getStatus(rule);
+                return (
+                  <tr key={rule.id}>
+                    <td>{(page - 1) * PAGE_SIZE + idx + 1}</td>
+                    <td>
+                      <button className="hrm-link" onClick={() => setSelectedRule(rule)}>
+                        {rule.shift_name || rule.shift_code || rule.shift_id}
+                      </button>
+                    </td>
+                    <td>{getUnitLabel(rule.apply_scope)}</td>
+                    <td>
+                      {fmtDate(rule.effective_from)}
+                      {rule.effective_to ? ` - ${fmtDate(rule.effective_to)}` : ""}
+                    </td>
+                    <td>{getApplyType(rule)}</td>
+                    <td>
+                      <span className={`hrm-pill ${st.cls}`}>{st.label}</span>
+                    </td>
+                    <td>
+                      <RowActions onView={() => setSelectedRule(rule)} onDelete={() => handleDelete(rule)} />
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
+      </ListCard>
+
+      <Modal open={showCreate} title="Phân ca làm việc" width={720} onClose={() => setShowCreate(false)} footer={null}>
+        {showCreate && (
+          <ShiftAssignmentForm
+            onCancel={() => setShowCreate(false)}
+            onSuccess={() => {
+              toast.success("Phân ca thành công");
+              setShowCreate(false);
+              load();
+            }}
+          />
+        )}
+      </Modal>
+
       <WorkShiftDetailPopup
-        open={popupOpen}
-        onClose={handlePopupClose}
+        open={!!selectedRule}
+        onClose={() => setSelectedRule(null)}
         shiftRuleId={selectedRule?.id || ""}
         rule={selectedRule}
-        onSubmit={handlePopupSubmit}
+        onSubmit={() => {}}
         fetchEmployees={fetchEmployees}
         fetchDepartments={fetchDepartments}
-        loading={popupLoading}
-        message={popupMessage}
+        loading={false}
+        message=""
         readOnly
       />
     </div>

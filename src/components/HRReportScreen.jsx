@@ -275,7 +275,7 @@ export default function HRReportScreen() {
           </div>
 
           <div className="hrm-table-wrap" style={{ maxHeight: "calc(100vh - 230px)" }}>
-            <table className="hrm-table is-compact" style={{ minWidth: 1500 }}>
+            <table className="hrm-table is-compact" style={{ minWidth: 1750 }}>
               <thead>
                 <tr>
                   <th style={{ width: 40 }}>
@@ -283,15 +283,15 @@ export default function HRReportScreen() {
                   </th>
                   <th style={{ width: 56 }}>STT</th>
                   <th style={{ minWidth: 260 }}>Họ và tên</th>
-                  <th>Phòng ban</th>
-                  <th>Vị trí công việc</th>
+                  <th style={{ minWidth: 240 }}>Phòng ban</th>
+                  <th style={{ minWidth: 150 }}>Vị trí công việc</th>
                   <th>Trạng thái</th>
                   <th>Điện thoại</th>
                   <th>Email công ty</th>
                   <th>Ngày sinh</th>
                   <th>Tuổi</th>
                   <th>Ngày vào làm</th>
-                  <th>Thâm niên</th>
+                  <th style={{ minWidth: 130 }}>Thâm niên</th>
                   <th>Ngày nghỉ việc</th>
                   <th>CMND/CCCD</th>
                 </tr>
@@ -324,8 +324,8 @@ export default function HRReportScreen() {
                             </div>
                           </div>
                         </td>
-                        <td>{e.departmentName || ""}</td>
-                        <td>{position || ""}</td>
+                        <td className="whitespace-nowrap">{e.departmentName || ""}</td>
+                        <td className="whitespace-nowrap">{position || ""}</td>
                         <td>
                           <span className={`hrm-pill ${badge.cls}`}>{badge.label}</span>
                         </td>
@@ -334,7 +334,7 @@ export default function HRReportScreen() {
                         <td>{fmtDate(e.birthDate)}</td>
                         <td>{age(e.birthDate)}</td>
                         <td>{fmtDate(e.joinDate)}</td>
-                        <td>{seniority(e.joinDate, e.status === "RESIGNED" ? e.resignDate : null)}</td>
+                        <td className="whitespace-nowrap">{seniority(e.joinDate, e.status === "RESIGNED" ? e.resignDate : null)}</td>
                         <td>{fmtDate(e.resignDate)}</td>
                         <td>{e.citizenIdCard || e.idNumber || ""}</td>
                       </tr>

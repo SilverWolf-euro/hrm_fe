@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { getLeaveTypeDetail } from "../services/leaveTypeService";
+import { Modal } from "./ui";
+
+const CATEGORY = { PAID: "Nghỉ hưởng lương", UNPAID: "Nghỉ không lương", BENEFIT: "Nghỉ chế độ" };
 
 export default function LeaveTypeDetailModal({ open, onClose, leaveTypeId }) {
   const [data, setData] = useState(null);
@@ -9,8 +12,9 @@ export default function LeaveTypeDetailModal({ open, onClose, leaveTypeId }) {
   useEffect(() => {
     if (open && leaveTypeId) {
       setLoading(true);
+      setError("");
       getLeaveTypeDetail(leaveTypeId)
-        .then(res => setData(res.data))
+        .then((res) => setData(res.data))
         .catch(() => setError("Không lấy được thông tin chi tiết."))
         .finally(() => setLoading(false));
     } else {
@@ -19,28 +23,33 @@ export default function LeaveTypeDetailModal({ open, onClose, leaveTypeId }) {
     }
   }, [open, leaveTypeId]);
 
-  if (!open) return null;
+  const rows = data
+    ? [
+        ["Tên loại nghỉ", data.name],
+        ["Ký hiệu", data.code],
+        ["Loại", CATEGORY[data.leave_category] || data.leave_category],
+        ["Số công hưởng", data.paid_days],
+        ["Số ngày nghỉ tối đa", data.max_days_per_request === 0 ? "Không giới hạn" : data.max_days_per_request],
+        ["Đối tượng áp dụng", data.apply_object === "ALL" ? "Tất cả nhân viên" : "NV chính thức"],
+      ]
+    : [];
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-50">
-      <div className="bg-white p-6 rounded shadow-lg min-w-[400px] relative">
-        <button type="button" className="absolute top-2 right-2 text-gray-400 hover:text-black" onClick={onClose}>×</button>
-        <h3 className="font-bold mb-4 text-lg">Chi tiết loại nghỉ</h3>
-        {loading ? (
-          <div>Đang tải...</div>
-        ) : error ? (
-          <div className="text-red-500">{error}</div>
-        ) : data ? (
-          <div className="space-y-2">
-            <div><b>Tên loại nghỉ:</b> {data.name}</div>
-            <div><b>Ký hiệu:</b> {data.code}</div>
-            <div><b>Loại:</b> {data.leave_category === "PAID" ? "Nghỉ hưởng lương" : data.leave_category === "UNPAID" ? "Nghỉ không lương" : "Nghỉ chế độ"}</div>
-            <div><b>Số công hưởng:</b> {data.paid_days}</div>
-            <div><b>Số ngày nghỉ tối đa:</b> {data.max_days_per_request === 0 ? "Không giới hạn" : data.max_days_per_request}</div>
-            <div><b>Đối tượng áp dụng:</b> {data.apply_object === "ALL" ? "Tất cả nhân viên" : "NV chính thức"}</div>
-          </div>
-        ) : null}
-      </div>
-    </div>
+    <Modal open={open} title="Chi tiết loại nghỉ" width={480} onClose={onClose}>
+      {loading ? (
+        <div className="py-8 text-center text-gray-400">Đang tải...</div>
+      ) : error ? (
+        <div className="hrm-alert-error">{error}</div>
+      ) : (
+        <dl className="grid grid-cols-[160px_1fr] gap-y-3 text-sm m-0">
+          {rows.map(([k, v]) => (
+            <React.Fragment key={k}>
+              <dt className="text-gray-500">{k}</dt>
+              <dd className="m-0 font-semibold">{v ?? "-"}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+    </Modal>
   );
 }

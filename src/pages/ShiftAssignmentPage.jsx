@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { getDepartments } from "../services/departmentService";
 import workShiftService from "../services/workShiftService";
 import employeeService from "../services/employeeService";
+import { PageHeader } from "../components/ui";
 
 const weekdays = [
   { label: "Thứ 2", value: 1 },
@@ -14,21 +15,17 @@ const weekdays = [
   { label: "Chủ nhật", value: 0 },
 ];
 
-// Dữ liệu mẫu
-const sampleUnits = [
-  { id: '', name: 'Tất cả đơn vị' },
-  { id: '2', name: 'Văn phòng' },
-  { id: '4', name: 'Nhà máy' },
+const units = [
+  { id: "ALL", name: "Tất cả đơn vị" },
+  { id: "2", name: "Văn phòng" },
+  { id: "4", name: "Nhà máy" },
 ];
-// sampleDepartments removed, dùng API thật
 
+const checkListCls = "max-h-56 overflow-y-auto bg-white rounded-lg border border-[var(--color-border)] divide-y divide-gray-100";
 
-export default function ShiftAssignmentPage() {
-  const navigate = useNavigate();
-
-  // State sử dụng dữ liệu API
+// Form phân ca: dùng trong popup (màn Phân ca làm việc) và trang /shift-assignment cũ
+export function ShiftAssignmentForm({ onCancel, onSuccess }) {
   const [shifts, setShifts] = useState([]);
-  const [units] = useState(sampleUnits);
   const [departments, setDepartments] = useState([]);
   const [departmentSearch, setDepartmentSearch] = useState("");
   const [employees, setEmployees] = useState([]);
@@ -43,104 +40,64 @@ export default function ShiftAssignmentPage() {
   const [selectedDepartments, setSelectedDepartments] = useState([]);
   const [selectedEmployees, setSelectedEmployees] = useState([]);
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const searchTimeout = useRef();
 
-  // Lấy danh sách phòng ban từ API khi chọn Theo phòng ban
   useEffect(() => {
     if (applyType === "department") {
       getDepartments()
-        .then(data => setDepartments(data))
+        .then((data) => setDepartments(Array.isArray(data) ? data : []))
         .catch(() => setDepartments([]));
     }
-    // reset khi chuyển loại áp dụng
     setSelectedDepartments([]);
+    setSelectedEmployees([]);
   }, [applyType]);
 
   useEffect(() => {
-    // Lấy danh sách ca làm việc từ API
-    workShiftService.getWorkShiftList()
-      .then(res => {
-        console.log('API workShiftList result:', res);
-        if (Array.isArray(res?.data)) {
-          setShifts(res.data);
-          // Log chi tiết từng ca làm việc
-          res.data.forEach((item, idx) => console.log(`Shift[${idx}]:`, item));
-        } else if (Array.isArray(res)) {
-          setShifts(res);
-          res.forEach((item, idx) => console.log(`Shift[${idx}]:`, item));
-        } else if (Array.isArray(res?.items)) {
-          setShifts(res.items);
-          res.items.forEach((item, idx) => console.log(`Shift[${idx}]:`, item));
-        } else setShifts([]);
+    workShiftService
+      .getWorkShiftList()
+      .then((res) => {
+        if (Array.isArray(res?.data)) setShifts(res.data);
+        else if (Array.isArray(res)) setShifts(res);
+        else if (Array.isArray(res?.items)) setShifts(res.items);
+        else setShifts([]);
       })
       .catch(() => setShifts([]));
   }, []);
 
   useEffect(() => {
-    if (applyType === "employee") {
-      if (searchTimeout.current) clearTimeout(searchTimeout.current);
-      searchTimeout.current = setTimeout(() => {
-        // Truyền work_location đúng theo selectedUnit
-        let work_location = 2;
-        if (selectedUnit === "4") work_location = 4;
-        else if (selectedUnit === "2") work_location = 2;
-        else if (selectedUnit === "") work_location = "";
-        employeeService.getList({ attendance_code: "", full_name: employeeSearch, work_location })
-          .then(data => {
-            console.log('API employee list result:', data);
-            setEmployees(data);
-          })
-          .catch(() => setEmployees([]));
-      }, 400); // debounce 400ms
-    }
-    // Chỉ reset khi đổi loại áp dụng
-    // eslint-disable-next-line
+    if (applyType !== "employee") return undefined;
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchTimeout.current = setTimeout(() => {
+      const work_location = selectedUnit === "4" ? 4 : selectedUnit === "2" ? 2 : "";
+      employeeService
+        .getList({ attendance_code: "", full_name: employeeSearch, work_location })
+        .then((data) => setEmployees(Array.isArray(data) ? data : []))
+        .catch(() => setEmployees([]));
+    }, 400);
+    return () => clearTimeout(searchTimeout.current);
   }, [applyType, employeeSearch, selectedUnit]);
 
-  useEffect(() => {
-    setSelectedEmployees([]);
-  }, [applyType]);
-
-
+  const toggle = (list, setList, v, on) => setList(on ? [...list, v] : list.filter((x) => x !== v));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setMessage("");
-    if (!selectedShift) {
-      setMessage("Vui lòng chọn ca làm việc.");
-      return;
-    }
-    if (!selectedUnit) {
-      setMessage("Vui lòng chọn đơn vị áp dụng.");
-      return;
-    }
-    if (!selectedWeekdays.length) {
-      setMessage("Vui lòng chọn ít nhất một ngày trong tuần.");
-      return;
-    }
+    if (!selectedShift) return setMessage("Vui lòng chọn ca làm việc.");
+    if (!selectedUnit) return setMessage("Vui lòng chọn đơn vị áp dụng.");
+    if (!selectedWeekdays.length) return setMessage("Vui lòng chọn ít nhất một ngày trong tuần.");
+    if (applyType === "department" && !selectedDepartments.length) return setMessage("Vui lòng chọn ít nhất một phòng ban.");
+    if (applyType === "employee" && !selectedEmployees.length) return setMessage("Vui lòng chọn ít nhất một nhân viên.");
+    if (fromDate && toDate && toDate < fromDate) return setMessage("Đến ngày phải lớn hơn hoặc bằng Từ ngày.");
 
-    // Xử lý giá trị apply_scope và apply_type
-    let apply_scope = "";
-    let apply_type = "";
-    if (applyType === "unit") {
-      // Nếu chọn Toàn đơn vị, giữ đúng giá trị selectedUnit
-      if (selectedUnit === "") {
-        apply_scope = "ALL";
-      } else if (selectedUnit === "2") {
-        apply_scope = "2";
-      } else if (selectedUnit === "4") {
-        apply_scope = "4";
-      }
-      apply_type = "ALL";
-    } else {
-      if (selectedUnit === "2") apply_scope = "2";
-      else if (selectedUnit === "4") apply_scope = "4";
-      if (applyType === "department") apply_type = "DEPARTMENT";
-      else if (applyType === "employee") apply_type = "EMPLOYEE";
-    }
+    let apply_scope = selectedUnit; // ALL | 2 | 4
+    let apply_type = "ALL";
+    if (applyType === "department") apply_type = "DEPARTMENT";
+    else if (applyType === "employee") apply_type = "EMPLOYEE";
+    if (apply_type !== "ALL" && apply_scope === "ALL") apply_scope = "";
 
-    // Xử lý các ngày trong tuần
     const weekdayFlags = {
       is_monday: selectedWeekdays.includes(1),
       is_tuesday: selectedWeekdays.includes(2),
@@ -151,13 +108,11 @@ export default function ShiftAssignmentPage() {
       is_sunday: selectedWeekdays.includes(0),
     };
 
-    // Xử lý ngày effective_from và effective_to
-    let effectiveFrom = fromDate ? new Date(fromDate) : new Date();
+    const effectiveFrom = fromDate ? new Date(fromDate) : new Date();
     let effectiveTo;
-    if (toDate) {
-      effectiveTo = new Date(toDate);
-    } else {
-      // Nếu không chọn toDate, lấy ngày hiện tại năm sau
+    if (toDate) effectiveTo = new Date(toDate);
+    else {
+      // Không chọn Đến ngày → mặc định 1 năm
       effectiveTo = new Date(effectiveFrom);
       effectiveTo.setFullYear(effectiveFrom.getFullYear() + 1);
     }
@@ -174,165 +129,161 @@ export default function ShiftAssignmentPage() {
       employee_id: apply_type === "EMPLOYEE" ? selectedEmployees.map(String) : [],
     };
 
+    setSaving(true);
     try {
       await workShiftService.createWorkShiftRule(payload);
-      setMessage("Phân ca thành công!");
-      setTimeout(() => {
-        navigate("/work-shift-rules");
-      }, 800);
+      onSuccess && onSuccess();
     } catch (err) {
       setMessage("Có lỗi khi phân ca!");
+    } finally {
+      setSaving(false);
     }
   };
 
+  const ds = departmentSearch.toLowerCase();
+
   return (
-    <div className="max-w-3xl mx-auto bg-white p-6 rounded shadow mt-8">
-      <h2 className="text-xl font-bold mb-4">Phân ca làm việc chi tiết</h2>
-      <form onSubmit={handleSubmit}>
-        <div className="mb-4">
-          <label className="block font-semibold mb-1">Ca làm việc <span className="text-red-500">*</span></label>
-          <select
-            className="border rounded px-2 py-1 w-full h-10"
-            value={selectedShift}
-            onChange={e => setSelectedShift(e.target.value)}
-          >
+    <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="hrm-label">
+            Ca làm việc<span className="hrm-required">*</span>
+          </label>
+          <select className="hrm-select" value={selectedShift} onChange={(e) => setSelectedShift(e.target.value)}>
             <option value="">Chọn ca làm việc</option>
             {shifts.map((s, idx) => (
               <option key={s.id || idx} value={s.id}>
-                {s.shift_name}
+                {s.id} - {s.shift_name}
               </option>
             ))}
           </select>
         </div>
-        <div className="mb-4">
-          <label className="block font-semibold mb-1">Đơn vị áp dụng <span className="text-red-500">*</span></label>
-          <select
-            className="border rounded px-2 py-1 w-full"
-            value={selectedUnit}
-            onChange={e => setSelectedUnit(e.target.value)}
-          >
+        <div>
+          <label className="hrm-label">
+            Đơn vị áp dụng<span className="hrm-required">*</span>
+          </label>
+          <select className="hrm-select" value={selectedUnit} onChange={(e) => setSelectedUnit(e.target.value)}>
             <option value="">Chọn đơn vị</option>
-            {units.map(u => (
-              <option key={u.id} value={u.id}>{u.name}</option>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
             ))}
           </select>
         </div>
-        <div className="mb-4 flex gap-4">
-          <div className="flex-1">
-            <label className="block font-semibold mb-1">Từ ngày</label>
-            <input type="date" className="border rounded px-2 py-1 w-full" value={fromDate} onChange={e => setFromDate(e.target.value)} />
-          </div>
-          <div className="flex-1">
-            <label className="block font-semibold mb-1">Đến ngày</label>
-            <input type="date" className="border rounded px-2 py-1 w-full" value={toDate} onChange={e => setToDate(e.target.value)} />
-          </div>
+        <div>
+          <label className="hrm-label">Từ ngày</label>
+          <input type="date" className="hrm-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
         </div>
-        <div className="mb-4">
-          <label className="block font-semibold mb-1">Áp dụng vào các ngày*</label>
-          <div className="flex gap-4 flex-wrap">
-            {weekdays.map(w => (
-              <label key={w.value} className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={selectedWeekdays.includes(w.value)}
-                  onChange={e => {
-                    if (e.target.checked) setSelectedWeekdays([...selectedWeekdays, w.value]);
-                    else setSelectedWeekdays(selectedWeekdays.filter(v => v !== w.value));
-                  }}
-                />
-                {w.label}
-              </label>
-            ))}
-          </div>
+        <div>
+          <label className="hrm-label">Đến ngày</label>
+          <input type="date" className="hrm-input" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} />
         </div>
-        <div className="mb-4">
-          <label className="block font-semibold mb-1">Đối tượng áp dụng</label>
-          <div className="flex gap-4 mb-2">
-            <label>
-              <input type="radio" name="applyType" value="unit" checked={applyType === "unit"} onChange={() => setApplyType("unit")} /> Toàn đơn vị
-            </label>
-            <label>
-              <input type="radio" name="applyType" value="department" checked={applyType === "department"} onChange={() => setApplyType("department")} /> Theo phòng ban
-            </label>
-            <label>
-              <input type="radio" name="applyType" value="employee" checked={applyType === "employee"} onChange={() => setApplyType("employee")} /> Theo nhân viên
-            </label>
-          </div>
-          {applyType === "department" && (
-            <div className="border rounded bg-gray-50 p-4">
+      </div>
+
+      <div>
+        <label className="hrm-label">
+          Áp dụng vào các ngày<span className="hrm-required">*</span>
+        </label>
+        <div className="flex gap-4 flex-wrap text-sm">
+          {weekdays.map((w) => (
+            <label key={w.value} className="flex items-center gap-1.5 cursor-pointer">
               <input
-                type="text"
-                className="border rounded px-2 py-1 w-full mb-3"
-                placeholder="Tìm kiếm tên phòng ban..."
-                value={departmentSearch}
-                onChange={e => setDepartmentSearch(e.target.value)}
+                type="checkbox"
+                className="hrm-checkbox"
+                checked={selectedWeekdays.includes(w.value)}
+                onChange={(e) => toggle(selectedWeekdays, setSelectedWeekdays, w.value, e.target.checked)}
               />
-              <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 bg-white rounded border">
-                {departments
-                  .filter(d =>
-                    d.name_vi?.toLowerCase().includes(departmentSearch.toLowerCase()) ||
-                    d.name_en?.toLowerCase().includes(departmentSearch.toLowerCase())
-                  )
-                  .map(d => (
-                    <label key={d.code} className="flex items-center px-4 py-2 cursor-pointer hover:bg-gray-50">
-                      <input
-                        type="checkbox"
-                        className="mr-2"
-                        checked={selectedDepartments.includes(d.code)}
-                        onChange={e => {
-                          if (e.target.checked) setSelectedDepartments([...selectedDepartments, d.code]);
-                          else setSelectedDepartments(selectedDepartments.filter(code => code !== d.code));
-                        }}
-                      />
-                      <span>{d.name_vi}</span>
-                    </label>
-                  ))}
-                {departments.length === 0 && (
-                  <div className="text-gray-400 px-4 py-2">Không có phòng ban</div>
-                )}
-              </div>
-            </div>
-          )}
-          {applyType === "employee" && (
-            <div className="border rounded bg-gray-50 p-4">
-              <input
-                type="text"
-                className="border rounded px-2 py-1 w-full mb-3"
-                placeholder="Tìm kiếm tên hoặc mã chấm công..."
-                value={employeeSearch}
-                onChange={e => setEmployeeSearch(e.target.value)}
-              />
-              <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 bg-white rounded border">
-                {employees.length > 0 ? employees.map(emp => (
-                  <label key={emp.id} className="flex items-center px-4 py-2 cursor-pointer hover:bg-gray-50">
+              {w.label}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="hrm-label">Đối tượng áp dụng</label>
+        <div className="flex gap-5 mb-3 text-sm">
+          {[
+            ["unit", "Toàn đơn vị"],
+            ["department", "Theo phòng ban"],
+            ["employee", "Theo nhân viên"],
+          ].map(([v, l]) => (
+            <label key={v} className="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="applyType" value={v} checked={applyType === v} onChange={() => setApplyType(v)} />
+              {l}
+            </label>
+          ))}
+        </div>
+        {applyType === "department" && (
+          <div className="flex flex-col gap-2">
+            <input className="hrm-input" placeholder="Tìm kiếm tên phòng ban..." value={departmentSearch} onChange={(e) => setDepartmentSearch(e.target.value)} />
+            <div className={checkListCls}>
+              {departments
+                .filter((d) => d.name_vi?.toLowerCase().includes(ds) || d.name_en?.toLowerCase().includes(ds))
+                .map((d) => (
+                  <label key={d.code} className="flex items-center gap-2 px-4 py-2 cursor-pointer hover:bg-gray-50 text-sm">
                     <input
                       type="checkbox"
-                      className="mr-2"
-                      checked={selectedEmployees.includes(emp.id)}
-                      onChange={e => {
-                        if (e.target.checked) setSelectedEmployees([...selectedEmployees, emp.id]);
-                        else setSelectedEmployees(selectedEmployees.filter(id => id !== emp.id));
-                      }}
+                      className="hrm-checkbox"
+                      checked={selectedDepartments.includes(d.code)}
+                      onChange={(e) => toggle(selectedDepartments, setSelectedDepartments, d.code, e.target.checked)}
                     />
-                    <span>{emp.full_name} ({emp.attendance_code})</span>
+                    <span>{d.name_vi}</span>
                   </label>
-                )) : <div className="text-gray-400 px-4 py-2">Không có nhân viên</div>}
-              </div>
+                ))}
+              {departments.length === 0 && <div className="text-gray-400 px-4 py-2 text-sm">Không có phòng ban</div>}
             </div>
-          )}
-        </div>
-        {message && <div className="text-red-500 mb-2">{message}</div>}
-        <div className="flex justify-end gap-2 mt-4">
-          <button
-            type="button"
-            className="px-4 py-2 rounded bg-gray-400 text-white"
-            onClick={() => navigate("/work-shift-rules")}
-          >
-            Hủy
-          </button>
-          <button type="submit" className="px-4 py-2 rounded bg-blue-600 text-white">Thêm</button>
-        </div>
-      </form>
+          </div>
+        )}
+        {applyType === "employee" && (
+          <div className="flex flex-col gap-2">
+            <input className="hrm-input" placeholder="Tìm kiếm tên hoặc mã chấm công..." value={employeeSearch} onChange={(e) => setEmployeeSearch(e.target.value)} />
+            <div className={checkListCls}>
+              {employees.length > 0 ? (
+                employees.map((emp) => (
+                  <label key={emp.id} className="flex items-center gap-2 px-4 py-2 cursor-pointer hover:bg-gray-50 text-sm">
+                    <input
+                      type="checkbox"
+                      className="hrm-checkbox"
+                      checked={selectedEmployees.includes(emp.id)}
+                      onChange={(e) => toggle(selectedEmployees, setSelectedEmployees, emp.id, e.target.checked)}
+                    />
+                    <span>
+                      {emp.full_name} ({emp.attendance_code})
+                    </span>
+                  </label>
+                ))
+              ) : (
+                <div className="text-gray-400 px-4 py-2 text-sm">Không có nhân viên</div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {message && <div className="hrm-alert-error">{message}</div>}
+      <div className="hrm-form-footer">
+        <button type="button" className="hrm-btn hrm-btn-secondary" onClick={onCancel} disabled={saving}>
+          Hủy
+        </button>
+        <button type="submit" className="hrm-btn hrm-btn-primary" disabled={saving}>
+          {saving && <span className="hrm-spinner" />}
+          Thêm
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Trang cũ /shift-assignment (giữ cho link cũ)
+export default function ShiftAssignmentPage() {
+  const navigate = useNavigate();
+  return (
+    <div className="max-w-3xl">
+      <PageHeader title="Phân ca làm việc" />
+      <div className="hrm-card hrm-modal-body">
+        <ShiftAssignmentForm onCancel={() => navigate("/work-shift-rules")} onSuccess={() => navigate("/work-shift-rules")} />
+      </div>
     </div>
   );
 }

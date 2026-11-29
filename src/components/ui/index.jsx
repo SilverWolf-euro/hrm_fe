@@ -132,6 +132,18 @@ export const Icon = {
       <path d="M12 5v14M6 13l6 6 6-6" />
     </svg>
   ),
+  Eye: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18" {...p}>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ),
+  Undo: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18" {...p}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+    </svg>
+  ),
   Menu: (p) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20" {...p}>
       <path d="M4 6h16M4 12h16M4 18h16" />
@@ -247,6 +259,53 @@ export function Pagination({ page, size, total, onChange, unit = "bản ghi" }) 
         </button>
       </div>
     </div>
+  );
+}
+
+// Phân trang phía client cho API trả về toàn bộ danh sách
+export function usePaged(items, size, deps = []) {
+  const [page, setPage] = useState(1);
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  useEffect(() => {
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  const current = Math.min(page, totalPages);
+  return { page: current, setPage, total, pageItems: items.slice((current - 1) * size, current * size) };
+}
+
+// Khung bảng danh sách: bảng cuộn (header dính) + phân trang cố định ở footer
+export function ListCard({ children, page, size, total, onPageChange, unit }) {
+  return (
+    <div className="hrm-list-card">
+      <div className="hrm-table-wrap">{children}</div>
+      {onPageChange && <Pagination page={page} size={size} total={total} onChange={onPageChange} unit={unit} />}
+    </div>
+  );
+}
+
+// Nút thao tác chuẩn: Xem / Sửa / Xóa
+export function RowActions({ onView, onEdit, onDelete, extra }) {
+  return (
+    <span className="hrm-actions">
+      {onView && (
+        <button type="button" className="hrm-icon-btn" title="Xem" onClick={onView}>
+          <Icon.Eye />
+        </button>
+      )}
+      {onEdit && (
+        <button type="button" className="hrm-icon-btn" title="Sửa" onClick={onEdit}>
+          <Icon.Pencil />
+        </button>
+      )}
+      {extra}
+      {onDelete && (
+        <button type="button" className="hrm-icon-btn is-danger" title="Xóa" onClick={onDelete}>
+          <Icon.Trash />
+        </button>
+      )}
+    </span>
   );
 }
 

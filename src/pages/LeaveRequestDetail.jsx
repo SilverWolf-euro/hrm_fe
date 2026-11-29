@@ -1,16 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { getLeaveRequestDetail, approveOrRejectLeaveRequest, approveLeaveRequestV2, rejectLeaveRequestV2 } from "../services/leaveRequestService";
 import ApprovalTimeline, { FlowConfigErrorTag } from "../components/ApprovalTimeline";
-import { parseApiError, toast } from "../components/ui";
+import { Modal, parseApiError, toast } from "../components/ui";
+import LeaveStatusPill from "../components/LeaveStatusPill";
 
 const ROLE_FLOW = ["HR", "MANAGER"];
 const ROLE_LABELS = { HR: "Nhân sự", MANAGER: "Trưởng phòng" };
-const STATUS_COLORS = {
-  "Chờ duyệt": "bg-orange-500 text-white",
-  "Đang duyệt": "bg-yellow-400 text-white",
-  "Đã duyệt": "bg-green-500 text-white",
-  "Từ chối": "bg-red-500 text-white",
-};
 
 
 function getCurrentDate() {
@@ -110,9 +105,9 @@ export default function LeaveRequestDetail({ code, userRole = "HR", onClose, onA
   const isFirstStep = currentStepIdx === 0;
 
   if (!localData) return (
-    <div className="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-lg p-6 min-w-[400px] relative">Đang tải...</div>
-    </div>
+    <Modal open title={`Chi tiết đơn nghỉ # ${code}`} width={720} onClose={onClose}>
+      <div className="py-10 text-center text-gray-400">Đang tải...</div>
+    </Modal>
   );
 
   // Xử lý gửi duyệt hoặc từ chối
@@ -185,144 +180,137 @@ export default function LeaveRequestDetail({ code, userRole = "HR", onClose, onA
     }
   };
 
+  const info = [
+    ["Ngày tạo đơn", localData.createdDate],
+    ["Mã nhân viên", localData.employeeCode],
+    ["Họ và tên", localData.name],
+    ["Bộ phận", localData.department],
+    ["Loại nghỉ phép", localData.leaveType],
+    ["Số ngày nghỉ", localData.leaveDays],
+    ["Từ ngày", localData.fromDate || "-"],
+    ["Đến ngày", localData.toDate || "-"],
+  ];
+  const openAction = (type) => {
+    setShowActionPopup(type);
+    setActionComment("");
+    setError("");
+  };
+  const actionButtons = (
+    <div className="flex gap-2 justify-end">
+      <button className="hrm-btn hrm-btn-danger" onClick={() => openAction("REJECTED")}>Từ chối đơn</button>
+      <button className="hrm-btn hrm-btn-success" onClick={() => openAction("APPROVED")}>Duyệt đơn</button>
+    </div>
+  );
+
+  // Nút thao tác ở footer (đơn V2: BE quyết định ai được duyệt qua canApprove)
+  const renderActions = () => {
+    if (localData.flowVersion === "V2") {
+      if (localData.status === "Từ chối" || localData.status === "Đã duyệt") return null;
+      return localData.canApprove ? actionButtons : null;
+    }
+    const hasApprovedOrRejected = localData.approvalHistory && localData.approvalHistory.some(
+      (step) => step.position === ROLE_LABELS[userRole] && (step.status === "Đã duyệt" || step.status === "Từ chối")
+    );
+    if (localData.status === "Từ chối" || localData.status === "Đã duyệt" || hasApprovedOrRejected) return null;
+    let currentUserEmail = "";
+    try {
+      const userJson = localStorage.getItem("userInfo");
+      if (userJson) {
+        const user = JSON.parse(userJson);
+        currentUserEmail = user.Email || user.email || "";
+      }
+    } catch {}
+    const firstPending = localData.approvalHistory && localData.approvalHistory.find((step) => step.status === "Chờ duyệt");
+    const isMyTurn = firstPending && firstPending.approverEmail === currentUserEmail;
+    // Ẩn nút nếu là đơn của chính mình, trừ khi forceShowAction
+    if ((forceShowAction || isMyTurn) && localData.employeeCode !== undefined && localData.employeeCode !== (currentUserCode || window?.currentUser?.employeeCode)) {
+      return actionButtons;
+    }
+    return null;
+  };
+  const actions = renderActions();
+
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-lg p-8 min-w-[600px] max-w-2xl relative max-h-[92vh] overflow-y-auto">
-        <button className="absolute top-2 right-2 text-gray-500" onClick={onClose}>×</button>
-        <div className="flex justify-between items-center mb-4">
-          <div className="font-bold text-2xl">Chi tiết đơn nghỉ # {localData.applicationCode}</div>
-          <span className={`rounded px-3 py-1 text-base font-semibold ${STATUS_COLORS[localData.status]}`}>{localData.statusDisplay}</span>
-        </div>
-        <div className="mb-6">
-          <div className="grid grid-cols-2 gap-x-8 gap-y-2">
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Ngày tạo đơn:</span> <span className="font-semibold ml-2">{localData.createdDate}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Mã nhân viên:</span> <span className="font-semibold ml-2">{localData.employeeCode}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Họ và tên:</span> <span className="font-semibold ml-2">{localData.name}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Bộ phận:</span> <span className="font-semibold ml-2">{localData.department}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Loại nghỉ phép:</span> <span className="font-semibold ml-2">{localData.leaveType}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Số ngày nghỉ:</span> <span className="font-semibold ml-2">{localData.leaveDays}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Từ ngày:</span> <span className="font-semibold ml-2">{localData.fromDate || "-"}</span></div>
-            <div className="flex items-center text-base"><span className="text-gray-500 w-36">Đến ngày:</span> <span className="font-semibold ml-2">{localData.toDate || "-"}</span></div>
-            <div className="flex items-center text-base col-span-2"><span className="text-gray-500 w-36">Lý do nghỉ phép:</span> <span className="font-semibold ml-2">{localData.leaveReason || "-"}</span></div>
-          </div>
-        </div>
-        <div className="mb-4">
-          <div className="font-semibold mb-2 flex items-center gap-2">
-            Tiến trình duyệt {localData.flowConfigError && <FlowConfigErrorTag />}
-          </div>
-          {localData.flowVersion === "V2" ? (
-            <div className="max-h-[45vh] overflow-y-auto pr-1">
-              <ApprovalTimeline steps={localData.approvalSteps} />
+    <>
+      <Modal
+        open
+        width={720}
+        onClose={onClose}
+        title={
+          <span className="flex items-center gap-3 flex-wrap">
+            Chi tiết đơn nghỉ # {localData.applicationCode}
+            <LeaveStatusPill label={localData.statusDisplay} />
+          </span>
+        }
+        footer={actions || undefined}
+      >
+        <div className="flex flex-col gap-5">
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm m-0">
+            {info.map(([k, v]) => (
+              <div key={k} className="grid grid-cols-[130px_1fr] gap-2">
+                <dt className="text-gray-500">{k}</dt>
+                <dd className="m-0 font-semibold">{v ?? "-"}</dd>
+              </div>
+            ))}
+            <div className="grid grid-cols-[130px_1fr] gap-2 sm:col-span-2">
+              <dt className="text-gray-500">Lý do nghỉ phép</dt>
+              <dd className="m-0 font-semibold">{localData.leaveReason || "-"}</dd>
             </div>
-          ) : (
-          <div className="flex flex-col gap-2">
-            {localData.approvalHistory && localData.approvalHistory.length > 0 ? (
-              localData.approvalHistory.map((step, idx) => (
-                <div key={idx} className="flex flex-col gap-0.5 border rounded p-2 bg-gray-50">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{step.department}</span>
-                    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_COLORS[step.status]}`}>{step.status}</span>
+          </dl>
+          <div>
+            <div className="font-semibold mb-2 flex items-center gap-2">
+              Tiến trình duyệt {localData.flowConfigError && <FlowConfigErrorTag />}
+            </div>
+            {localData.flowVersion === "V2" ? (
+              <ApprovalTimeline steps={localData.approvalSteps} />
+            ) : localData.approvalHistory && localData.approvalHistory.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {localData.approvalHistory.map((step, idx) => (
+                  <div key={idx} className="flex flex-col gap-0.5 rounded-lg border border-[var(--color-border)] p-3 bg-gray-50 text-sm">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold">{step.department}</span>
+                      <LeaveStatusPill label={step.status} />
+                    </div>
+                    <div className="text-xs text-gray-700">Người duyệt: <b>{step.approverName}</b></div>
+                    <div className="text-xs text-gray-700">Ngày duyệt: <b>{step.approvalDate}</b></div>
+                    {step.comment && <div className="text-xs text-gray-700">Nhận xét: <b>{step.comment}</b></div>}
                   </div>
-                  <div className="text-xs text-gray-700 ml-2">Người duyệt: <span className="font-semibold">{step.approverName}</span></div>
-                  <div className="text-xs text-gray-700 ml-2">Ngày duyệt: <span className="font-semibold">{step.approvalDate}</span></div>
-                  {step.comment && (
-                    <div className="text-xs text-gray-700 ml-2">Nhận xét: <span className="font-semibold">{step.comment}</span></div>
-                  )}
-                </div>
-              ))
+                ))}
+              </div>
             ) : (
               <div className="text-xs text-gray-400">Chưa có tiến trình duyệt</div>
             )}
           </div>
-          )}
         </div>
-        {/* Đơn V2: BE quyết định ai được duyệt (canApprove) */}
-        {localData.flowVersion === "V2" && (() => {
-          if (localData.status === "Từ chối" || localData.status === "Đã duyệt") {
-            return (
-              <div className="flex gap-2 justify-end mt-4">
-                <span className={`rounded px-4 py-2 font-semibold ${localData.status === "Đã duyệt" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                  {localData.status}
-                </span>
-              </div>
-            );
-          }
-          if (!localData.canApprove) return null;
-          return (
-            <div className="flex gap-2 justify-end mt-4">
-              <button className="hrm-btn hrm-btn-danger" onClick={() => { setShowActionPopup('REJECTED'); setActionComment(""); setError(""); }}>Từ chối đơn</button>
-              <button className="hrm-btn hrm-btn-success" onClick={() => { setShowActionPopup('APPROVED'); setActionComment(""); setError(""); }}>Duyệt đơn</button>
-            </div>
-          );
-        })()}
-        {/* Ẩn nút duyệt/từ chối nếu là đơn của chính mình, trừ khi forceShowAction */}
-        {localData.flowVersion !== "V2" && (() => {
-          // Kiểm tra nếu vai trò hiện tại đã duyệt hoặc từ chối trong approvalHistory thì không hiện nút
-          const hasApprovedOrRejected = localData.approvalHistory && localData.approvalHistory.some(
-            step => step.position === ROLE_LABELS[userRole] && (step.status === "Đã duyệt" || step.status === "Từ chối")
-          );
-          if (localData.status === "Từ chối" || localData.status === "Đã duyệt" || hasApprovedOrRejected) {
-            return (
-              <div className="flex gap-2 justify-end mt-4">
-                <span className={`rounded px-4 py-2 font-semibold ${localData.status === "Đã duyệt" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                  {localData.status}
-                </span>
-              </div>
-            );
-          }
+      </Modal>
 
-          // Lấy email user hiện tại
-          let currentUserEmail = "";
-          try {
-            const userJson = localStorage.getItem("userInfo");
-            if (userJson) {
-              const user = JSON.parse(userJson);
-              currentUserEmail = user.Email || user.email || "";
-            }
-          } catch {}
-
-          // Tìm bước duyệt đầu tiên có status PENDING
-          const firstPending = localData.approvalHistory && localData.approvalHistory.find(step => step.status === "Chờ duyệt");
-          const isMyTurn = firstPending && firstPending.approverEmail === currentUserEmail;
-
-          // Chỉ hiển thị nút duyệt/từ chối nếu là lượt của mình hoặc forceShowAction
-          if ((forceShowAction || isMyTurn) && (localData.employeeCode !== undefined && localData.employeeCode !== (currentUserCode || window?.currentUser?.employeeCode))) {
-            return (
-              <div className="flex gap-2 justify-end mt-4">
-                <button className="bg-red-500 text-white px-4 py-2 rounded" onClick={() => { setShowActionPopup('REJECTED'); setActionComment(""); setError(""); }}>Từ chối đơn</button>
-                <button className="bg-green-500 text-white px-4 py-2 rounded" onClick={() => { setShowActionPopup('APPROVED'); setActionComment(""); setError(""); }}>Duyệt đơn</button>
-              </div>
-            );
-          }
-          return null;
-        })()}
-        {showActionPopup && (
-          <div className="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg shadow-lg p-6 min-w-[350px] relative">
-              <div className="font-semibold mb-2">
-                {showActionPopup === 'REJECTED' ? (
-                  <>Lý do từ chối <span className="text-red-500">*</span></>
-                ) : (
-                  <>Nhận xét khi duyệt đơn</>
-                )}
-              </div>
-              <textarea
-                className="border rounded w-full p-2 mb-2"
-                rows={3}
-                maxLength={300}
-                placeholder={showActionPopup === 'REJECTED' ? "Nhập lý do từ chối..." : "Nhập nhận xét khi duyệt (không bắt buộc)..."}
-                value={actionComment}
-                onChange={e => setActionComment(e.target.value)}
-              />
-              {error && <div className="text-red-500 text-xs mb-2">{error}</div>}
-              <div className="flex gap-2 justify-end">
-                <button className="px-4 py-2 rounded border" onClick={() => { setShowActionPopup(null); setError(""); }}>Hủy</button>
-                <button className={showActionPopup === 'REJECTED' ? "bg-red-500 text-white px-4 py-2 rounded" : "bg-green-500 text-white px-4 py-2 rounded"} onClick={handleActionSubmit}>Gửi</button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      <Modal
+        open={!!showActionPopup}
+        width={460}
+        title={showActionPopup === "REJECTED" ? "Từ chối đơn" : "Duyệt đơn"}
+        onClose={() => { setShowActionPopup(null); setError(""); }}
+        footer={
+          <>
+            <button className="hrm-btn hrm-btn-secondary" onClick={() => { setShowActionPopup(null); setError(""); }}>Hủy</button>
+            <button className={`hrm-btn ${showActionPopup === "REJECTED" ? "hrm-btn-danger" : "hrm-btn-success"}`} onClick={handleActionSubmit}>Gửi</button>
+          </>
+        }
+      >
+        <label className="hrm-label">
+          {showActionPopup === "REJECTED" ? <>Lý do từ chối<span className="hrm-required">*</span></> : "Nhận xét khi duyệt đơn"}
+        </label>
+        <textarea
+          className="hrm-input"
+          style={{ height: "auto", minHeight: 90, paddingTop: 8 }}
+          rows={3}
+          maxLength={300}
+          autoFocus
+          placeholder={showActionPopup === "REJECTED" ? "Nhập lý do từ chối..." : "Nhập nhận xét khi duyệt (không bắt buộc)..."}
+          value={actionComment}
+          onChange={(e) => setActionComment(e.target.value)}
+        />
+        {error && <div className="hrm-field-error">{error}</div>}
+      </Modal>
+    </>
   );
 }
