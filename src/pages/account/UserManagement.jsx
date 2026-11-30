@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { PlusIcon, MagnifyingGlassIcon, PencilSquareIcon, KeyIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { getUserList, createUser, updateUserPassword, updateUserInfo, getAllUsersRoles } from "../../services/authManageService";
 import Pagination from "../../components/common/Pagination";
+import { sortUsersByName } from "../../utils/sortVietnameseName";
 
 const PAGE_SIZE = 10;
 
@@ -175,12 +176,6 @@ function UserFormModal({ isOpen, onClose, onSave, initialData, roles }) {
   );
 }
 
-// Sắp xếp cố định theo alphabet (họ tên tiếng Việt, rồi email)
-const sortUsers = (list) =>
-  [...list].sort((a, b) =>
-    (a.full_name || a.user_name || a.email || "").localeCompare(b.full_name || b.user_name || b.email || "", "vi", { sensitivity: "base" }) ||
-    (a.email || "").localeCompare(b.email || "", "vi", { sensitivity: "base" })
-  );
 
 export default function UserManagement() {
   const [search, setSearch] = useState("");
@@ -211,7 +206,7 @@ export default function UserManagement() {
       .then(res => {
         const apiRes = res?.data?.data || res?.data || [];
         const items = Array.isArray(apiRes) ? apiRes : (apiRes.users || apiRes.items || []);
-        setData(sortUsers(items || []));
+        setData(sortUsersByName(items || []));
       })
       .catch(err => {
         if (err?.name === "CanceledError") return;

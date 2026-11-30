@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import employeeService from "../services/employeeService";
+import backIcon from "../assets/images/back.png";
 
 /* ----------------------------------------------------------------------------
  * Hồ sơ nhân viên (tạo mới + cập nhật) — giao diện theo design HRM.
@@ -606,6 +607,13 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     navigate(-1);
   };
 
+  // Nút ← : quay lại trang trước; mở trực tiếp (không có lịch sử) thì về danh sách Hồ sơ nhân sự
+  const handleBack = () => {
+    if (dirty && !window.confirm("Bỏ các thay đổi chưa lưu?")) return;
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate("/HR-report");
+  };
+
   // [key, cột, tên, tab chứa bảng, tab lịch sử]
   const tables = [
     ["relatives", relativeCols, "Thành phần gia đình", "s1"],
@@ -851,7 +859,13 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
               <span aria-hidden="true">/</span>
               <span className="text-gray-900 font-medium">{displayName}</span>
             </nav>
-            <h1 className="m-0 text-[22px] font-bold tracking-tight">{isNew ? "Tạo mới hồ sơ nhân viên" : "Cập nhật hồ sơ nhân viên"}</h1>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={handleBack} title="Quay lại" aria-label="Quay lại"
+                className="w-9 h-9 -ml-1.5 rounded-lg flex items-center justify-center hover:bg-[#EFF4FF] transition shrink-0">
+                <img src={backIcon} alt="" width={22} height={22} />
+              </button>
+              <h1 className="m-0 text-[22px] font-bold tracking-tight">{isNew ? "Tạo mới hồ sơ nhân viên" : "Cập nhật hồ sơ nhân viên"}</h1>
+            </div>
           </div>
           <button type="button" className={btnSecondary} onClick={() => window.print()}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>

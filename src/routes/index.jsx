@@ -51,6 +51,14 @@ const guard = (path, element) => (
   <ProtectedRoute element={element} requiredPermission={routePermissions[path]} />
 );
 
+// Trang home sau khi đăng nhập (trùng với điều hướng ở Login / MicrosoftCallback)
+export const HOME_ROUTE = "/leave-requests-all";
+
+function RootRedirect() {
+  const hasToken = !!localStorage.getItem("accessToken");
+  return <Navigate to={hasToken ? HOME_ROUTE : "/login"} replace />;
+}
+
 function PrivateRoute({ children, roles, publicRoute }) {
   const auth = useAuthStore();
 
@@ -71,8 +79,8 @@ function PrivateRoute({ children, roles, publicRoute }) {
 export default function AppRoutes() {
   return (
     <Routes>
-      {/* Redirect root to /login */}
-      <Route path="/" element={<Navigate to="/login" replace />} />
+      {/* Root: chưa có token => /login, đã có token => trang home */}
+      <Route path="/" element={<RootRedirect />} />
 
       {/* Route login ngoài MainLayout */}
       <Route path="/login" element={<Login />} />

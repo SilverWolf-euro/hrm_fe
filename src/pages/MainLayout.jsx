@@ -6,7 +6,21 @@ import Header from "../components/layouts/Header.jsx";
 import { Breadcrumb, ToastHost } from "../components/ui";
 
 // Màn đã làm lại theo design system tự render breadcrumb trong PageHeader
-const OWN_HEADER = [/^\/positions$/, /^\/departments$/, /^\/HR-report$/i, /^\/quan-tri\/luong-duyet/];
+const OWN_HEADER = [
+  /^\/positions$/,
+  /^\/departments$/,
+  /^\/HR-report$/i,
+  /^\/quan-tri\/luong-duyet/,
+  // Màn đồng bộ UI theo Spec HRM_27.11
+  /^\/work-shifts$/,
+  /^\/leave-config$/,
+  /^\/holiday-config$/,
+  /^\/work-shift-rules$/,
+  /^\/shift-assignment$/,
+  /^\/leave-requests-sent$/,
+  /^\/leave-requests-all$/,
+  /^\/leave-request-form$/,
+];
 
 export default function MainLayout() {
   const { pathname } = useLocation();

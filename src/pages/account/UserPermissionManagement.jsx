@@ -10,6 +10,7 @@ import {
 } from "../../services/authManageService";
 import Pagination from "../../components/common/Pagination";
 import PermissionTable from "./PermissionTable";
+import { sortUsersByName } from "../../utils/sortVietnameseName";
 
 const PAGE_SIZE = 10;
 
@@ -19,12 +20,6 @@ const errorMessage = (err) =>
 // API /api/v1/user trả role ở field "roles" (mã vai trò, VD R0001); đọc thêm các tên field khác cho chắc
 const getRoleId = (u) => u?.rolesId || u?.roles_id || u?.role_id || u?.roles || "";
 
-// Sắp xếp cố định theo alphabet (họ tên tiếng Việt, rồi email)
-const sortUsers = (list) =>
-  [...list].sort((a, b) =>
-    (a.full_name || a.user_name || a.email || "").localeCompare(b.full_name || b.user_name || b.email || "", "vi", { sensitivity: "base" }) ||
-    (a.email || "").localeCompare(b.email || "", "vi", { sensitivity: "base" })
-  );
 
 export default function UserPermissionManagement() {
   const [search, setSearch] = useState("");
@@ -68,7 +63,7 @@ export default function UserPermissionManagement() {
       .then(res => {
         const apiRes = res?.data?.data || res?.data || [];
         const items = Array.isArray(apiRes) ? apiRes : (apiRes.users || apiRes.items || []);
-        setData(sortUsers(items || []));
+        setData(sortUsersByName(items || []));
       })
       .catch(err => {
         if (err?.name === "CanceledError") return;
