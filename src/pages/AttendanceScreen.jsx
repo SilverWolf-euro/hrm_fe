@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import EmployeeAttendanceCalendar from "./EmployeeAttendanceCalendar";
+import EmployeeAttendanceMonthView from "./EmployeeAttendanceMonthView";
 // import { searchWorkLocation } from "../services/workLocationService";
 import employeeService from "../services/employeeService";
 
@@ -87,6 +88,9 @@ function convertApiDataToTable(apiData, year, month) {
         shiftId: att.shift_id || "",
         checkIn: att.clock_in || att.check_in_shift_1 || att.check_in_shift_2 || "",
         checkOut: att.clock_out || att.check_out_shift_1 || att.check_out_shift_2 || "",
+        // giờ ca theo lịch (dùng hiển thị khi chưa có dữ liệu chấm)
+        plannedIn: att.check_in || "",
+        plannedOut: att.check_out || "",
         // keep backwards-compatible shift fields (may be undefined)
         checkInShift1: att.check_in_shift_1 || null,
         checkOutShift1: att.check_out_shift_1 || null,
@@ -342,6 +346,15 @@ export default function AttendanceScreen() {
         <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={handleDownload}>Tải file</button>
         <button className="bg-slate-800 text-white px-4 py-2 rounded" onClick={handleSummary}>Tổng hợp công</button>
       </div>
+      {data.length === 1 ? (
+        <EmployeeAttendanceMonthView
+          employee={data[0]}
+          year={year}
+          month={month}
+          area={area}
+          onDayClick={area === "Nhà máy" ? undefined : (rec, dayIdx) => openDetailModal(rec, 0, dayIdx)}
+        />
+      ) : (
       <div className="overflow-x-auto" style={{ maxHeight: '70vh' }}>
         <table className="min-w-max border text-xs" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
           <thead>
@@ -513,6 +526,7 @@ export default function AttendanceScreen() {
           </tbody>
         </table>
       </div>
+      )}
       <AttendanceDetailModal
         open={showModal}
         record={selected}
