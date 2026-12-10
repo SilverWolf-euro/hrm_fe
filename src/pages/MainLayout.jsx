@@ -20,6 +20,11 @@ const OWN_HEADER = [
   /^\/leave-requests-sent$/,
   /^\/leave-requests-all$/,
   /^\/leave-request-form$/,
+  // Spec HRM_09.12
+  /^\/resignation-requests(\/.*)?$/,
+  /^\/resigned-employees$/,
+  /^\/late-early-report$/,
+  /^\/attendance-summary$/,
 ];
 
 export default function MainLayout() {
