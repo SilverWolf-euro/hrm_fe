@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import employeeService from "../services/employeeService";
 import { getDepartmentTree } from "../services/departmentService";
 import { Icon, PageHeader, Pagination, SearchInput, TableBodyState, parseApiError, toast } from "./ui";
+import { exportTableToExcel } from "../utils/excelExport";
 
 const PAGE_SIZE = 50;
 
@@ -163,7 +164,56 @@ export default function HRReportScreen() {
   const visibleTree = useMemo(() => filterTree(tree, foldVN(treeQuery.trim())), [tree, treeQuery]);
   const allChecked = data.items.length > 0 && data.items.every((e) => selected.has(e.id));
 
-  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(data.items.map((e) => e.id)));
+  // Xuất excel danh sách đang hiển thị (cùng bộ lọc phòng ban / trạng thái / từ khóa / khu vực), cột giống bảng
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const size = 500;
+      const all = [];
+      for (let p = 1; ; p++) {
+        const res = await employeeService.searchDirectory({ ...baseParams, status, page: p, size });
+        const items = res?.items || [];
+        all.push(...items);
+        if (!items.length || all.length >= (res?.total || 0)) break;
+      }
+      if (!all.length) {
+        toast.error("Không có dữ liệu để xuất.");
+        return;
+      }
+      const columns = [
+        { title: "STT", width: 6, center: true, value: (e, i) => i + 1 },
+        { title: "Mã NV", width: 10, center: true, value: (e) => e.attendanceCode || e.id },
+        { title: "Họ và tên", width: 28, value: (e) => e.fullName },
+        { title: "Phòng ban", width: 28, value: (e) => e.departmentName || "" },
+        { title: "Vị trí công việc", width: 24, value: (e) => e.positionName || e.jobTitle || "" },
+        { title: "Trạng thái", width: 12, value: (e) => (STATUS_BADGE[e.status] || STATUS_BADGE.OFFICIAL).label },
+        { title: "Điện thoại", width: 14, value: (e) => String(e.personalPhone || e.companyPhone || "") },
+        { title: "Email công ty", width: 28, value: (e) => e.companyEmail || "" },
+        { title: "Ngày sinh", width: 12, center: true, value: (e) => fmtDate(e.birthDate) },
+        { title: "Tuổi", width: 7, center: true, value: (e) => age(e.birthDate) },
+        { title: "Ngày vào làm", width: 12, center: true, value: (e) => fmtDate(e.joinDate) },
+        { title: "Thâm niên", width: 16, value: (e) => seniority(e.joinDate, e.status === "RESIGNED" ? e.resignDate : null) },
+        { title: "Ngày nghỉ việc", width: 12, center: true, value: (e) => fmtDate(e.resignDate) },
+        { title: "CMND/CCCD", width: 16, value: (e) => String(e.citizenIdCard || e.idNumber || "") },
+      ];
+      const statusLabel = STATUS_FILTERS.find((f) => f.value === status)?.label;
+      await exportTableToExcel({
+        fileName: `HoSoNhanSu_${dayjs().format("YYYYMMDD")}.xlsx`,
+        sheetName: "Hồ sơ nhân sự",
+        title: "HỒ SƠ NHÂN SỰ",
+        subtitles: [statusLabel || ""].filter(Boolean),
+        columns,
+        rows: all,
+      });
+    } catch (err) {
+      toast.error(parseApiError(err, "Xuất excel thất bại").message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const toggleAll = () =>setSelected(allChecked ? new Set() : new Set(data.items.map((e) => e.id)));
   const toggleOne = (id) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -176,9 +226,14 @@ export default function HRReportScreen() {
       <PageHeader
         title="Hồ sơ nhân sự"
         actions={
-          <button className="hrm-btn hrm-btn-primary" onClick={() => navigate("/profile")}>
-            <Icon.Plus /> Thêm nhân sự
-          </button>
+          <>
+            <button className="hrm-btn hrm-btn-secondary" onClick={handleExport} disabled={exporting}>
+              <Icon.ArrowDown width="16" height="16" /> {exporting ? "Đang xuất..." : "Xuất excel"}
+            </button>
+            <button className="hrm-btn hrm-btn-primary" onClick={() => navigate("/profile")}>
+              <Icon.Plus /> Thêm nhân sự
+            </button>
+          </>
         }
       />
 

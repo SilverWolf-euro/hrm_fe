@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import EmployeeAttendanceCalendar from "./EmployeeAttendanceCalendar";
-import AttendanceSummary from "./AttendanceSummary";
 // import { searchWorkLocation } from "../services/workLocationService";
 import employeeService from "../services/employeeService";
 
@@ -221,7 +221,7 @@ export default function AttendanceScreen() {
   const [selected, setSelected] = useState(null);
   const [showEmpCalendar, setShowEmpCalendar] = useState(false);
   const [empCalendarData, setEmpCalendarData] = useState(null);
-  const [showSummary, setShowSummary] = useState(false);
+  const navigate = useNavigate();
 
   const days = getDaysInMonth(year, month);
 
@@ -265,8 +265,9 @@ export default function AttendanceScreen() {
     }
   };
 
+  // Tổng hợp công: trang riêng, mặc định tháng/khu vực đang xem trên bảng chấm công
   const handleSummary = () => {
-    setShowSummary(true);
+    navigate(`/attendance-summary?month=${month}&year=${year}&area=${area === "Văn phòng" ? 2 : 4}`);
   };
   const openDetailModal = (record, empIdx, dayIdx) => {
     setSelected({ ...record, empIdx, dayIdx });
@@ -401,8 +402,12 @@ export default function AttendanceScreen() {
                   // Kiểm tra không có dữ liệu và không phải T7 (6), CN (0)
                   const isNoData = !rec.checkIn && !rec.checkOut && !rec.checkInShift1 && !rec.checkOutShift1 && !rec.checkInShift2 && !rec.checkOutShift2;
                   let cellClass = "border px-2 py-1 text-center cursor-pointer ";
+                  // Ngày lễ (L) / nghỉ cả ngày có ký hiệu → không coi là thiếu dữ liệu
+                  const isCoveredLeave = rec.leaveType && !String(rec.leaveType).endsWith("/0");
                   // Nếu là ô không có dữ liệu trong tuần (không phải T7, CN) thì tô nền đỏ nhạt
-                  if (isNoData) {
+                  if (rec.leaveType === "L") {
+                    cellClass += "bg-green-50 ";
+                  } else if (isNoData && !isCoveredLeave) {
                     if (weekday === 0) cellClass += "bg-gray-100 "; // Chủ nhật
                     else if (weekday === 6) cellClass += "bg-gray-50 "; // Thứ 7
                     else cellClass += "bg-red-100 "; // Ngày trong tuần: đỏ nhạt
@@ -524,12 +529,6 @@ export default function AttendanceScreen() {
           onClose={() => setShowEmpCalendar(false)}
         />
       )}
-    {showSummary && (
-      <AttendanceSummary
-        onClose={() => setShowSummary(false)}
-        area={area}
-      />
-    )}
     </div>
     
   );

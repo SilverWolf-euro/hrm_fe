@@ -14,7 +14,11 @@ export const MENU = [
     groups: [
       {
         label: "Hồ sơ",
-        items: [{ label: "Hồ sơ nhân sự", path: "/HR-report", requiredPermission: "employee_view" }],
+        items: [
+          { label: "Hồ sơ nhân sự", path: "/HR-report", requiredPermission: "employee_view" },
+          { label: "Đơn xin nghỉ việc", path: "/resignation-requests" },
+          { label: "Nhân sự nghỉ việc", path: "/resigned-employees", requiredPermission: "resignation_manage" },
+        ],
       },
     ],
   },
@@ -36,6 +40,7 @@ export const MENU = [
         items: [
           { label: "Báo cáo ngày", path: "/attendance-daily-report", requiredPermission: "attendance_report_view" },
           { label: "Báo cáo tổng hợp nghỉ phép", path: "/leave-summary", requiredPermission: "leave_report_view" },
+          { label: "Báo cáo đi muộn/về sớm", path: "/late-early-report", requiredPermission: "late_early_report_view" },
         ],
       },
     ],
@@ -86,6 +91,9 @@ const SUB_ROUTES = [
   { path: "/quan-tri/luong-duyet/moi", parent: "/quan-tri/luong-duyet", label: "Thiết lập luồng duyệt mới", inherit: true },
   { path: "/quan-tri/luong-duyet/:id", parent: "/quan-tri/luong-duyet", label: "Cập nhật luồng duyệt", inherit: true },
   { path: "/leave-request-detail/:id", parent: "/leave-requests-sent", label: "Chi tiết đơn", inherit: true },
+  { path: "/attendance-summary", parent: "/attendance", label: "Tổng hợp công", inherit: true },
+  { path: "/resignation-requests/new", parent: "/resignation-requests", label: "Tạo đơn xin nghỉ việc", inherit: true },
+  { path: "/resignation-requests/:id", parent: "/resignation-requests", label: "Chi tiết đơn xin nghỉ việc", inherit: true },
 ];
 
 // Màn hình cũ không còn trên menu nhưng vẫn giữ route + quyền như trước

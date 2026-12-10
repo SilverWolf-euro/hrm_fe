@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { getDecodedToken } from "../utils/jwt";
 import { login } from "../services/loginService";
 import { setPermissionsFromToken, clearPermissions } from "../utils/permissionStore";
+import { startMicrosoftLogin } from "../utils/msLogin";
 
 
 const Login = () => {
@@ -17,26 +18,7 @@ const Login = () => {
     clearPermissions();
   }, []);
 
-  // Build Microsoft OAuth2 login URL dynamically with a random state
-  const generateState = (bytes = 16) => {
-    const arr = new Uint8Array(bytes);
-    window.crypto.getRandomValues(arr);
-    return Array.from(arr, (b) => ("0" + b.toString(16)).slice(-2)).join("");
-  };
-
-  const handleMicrosoftLogin = () => {
-    const state = generateState(16);
-    // save state to validate on callback
-    localStorage.setItem("oauth_state", state);
-
-    const clientId = "a5aa5270-29d9-4df5-b8ee-01303951be01";
-    const tenant = "26cc160b-35bf-4025-999d-e9e02e508b44";
-    const redirectUri = encodeURIComponent(`${window.location.origin}/callback/microsoft`);
-    const scope = encodeURIComponent("openid profile email offline_access");
-    const url = `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&response_mode=query&scope=${scope}&state=${encodeURIComponent(state)}&sso_reload=true`;
-
-    window.location.href = url;
-  };
+  const handleMicrosoftLogin = () => startMicrosoftLogin();
 
   const handleSubmit = async (e) => {
     e.preventDefault();

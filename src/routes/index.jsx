@@ -44,6 +44,12 @@ import UserPermissionManagement from "../pages/account/UserPermissionManagement.
 import ProtectedRoute from "../components/auth/ProtectedRoute.jsx";
 import ApprovalFlowList from "../pages/approvalFlow/ApprovalFlowList.jsx";
 import ApprovalFlowForm from "../pages/approvalFlow/ApprovalFlowForm.jsx";
+import AttendanceSummary from "../pages/AttendanceSummary.jsx";
+import LateEarlyReport from "../pages/LateEarlyReport.jsx";
+import ResignationRequestList from "../pages/resignation/ResignationRequestList.jsx";
+import ResignationRequestForm from "../pages/resignation/ResignationRequestForm.jsx";
+import ResignationRequestDetail from "../pages/resignation/ResignationRequestDetail.jsx";
+import ResignedEmployeeList from "../pages/resignation/ResignedEmployeeList.jsx";
 import { routePermissions } from "../constants/menuConfig";
 
 // Chặn truy cập trang theo quyền khai báo trong menuConfig (path không khai báo => chỉ cần đăng nhập)
@@ -129,6 +135,13 @@ export default function AppRoutes() {
         <Route path="quan-tri/luong-duyet" element={guard("quan-tri/luong-duyet", <ApprovalFlowList />)} />
         <Route path="quan-tri/luong-duyet/moi" element={guard("quan-tri/luong-duyet/moi", <ApprovalFlowForm />)} />
         <Route path="quan-tri/luong-duyet/:id" element={guard("quan-tri/luong-duyet/:id", <ApprovalFlowForm />)} />
+        {/* Spec HRM_09.12 */}
+        <Route path="attendance-summary" element={guard("attendance-summary", <AttendanceSummary />)} />
+        <Route path="late-early-report" element={guard("late-early-report", <LateEarlyReport />)} />
+        <Route path="resignation-requests" element={guard("resignation-requests", <ResignationRequestList />)} />
+        <Route path="resignation-requests/new" element={guard("resignation-requests/new", <ResignationRequestForm />)} />
+        <Route path="resignation-requests/:id" element={guard("resignation-requests/:id", <ResignationRequestDetail />)} />
+        <Route path="resigned-employees" element={guard("resigned-employees", <ResignedEmployeeList />)} />
         {/* catch-all route for "Not Found" */}
         {/* <Route path="*" element={<NotFound />} /> */}
       </Route>
