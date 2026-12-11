@@ -148,10 +148,12 @@ export default function ResignedEmployeeList() {
               </tr>
             ) : (
               result.items.map((r, i) => (
-                <tr key={r.id}>
+                <tr key={r.noDecision ? `emp-${r.employeeId}` : r.id}>
                   {columns.map((c) => (
                     <td key={c.title} className={c.center ? "text-center" : ""}>
-                      {c.title === "Mã QĐ" ? (
+                      {c.title === "Mã QĐ" && r.noDecision ? (
+                        <span className="text-gray-400">Chưa có QĐ</span>
+                      ) : c.title === "Mã QĐ" ? (
                         <button className="hrm-link" onClick={() => setViewing(r)}>
                           {r.decisionCode}
                         </button>

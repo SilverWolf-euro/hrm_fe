@@ -18,6 +18,7 @@ export const fmtDate = (v) => {
   if (!v) return "";
   const s = String(v).slice(0, 10);
   const [y, m, d] = s.split("-");
+  if (y && Number(y) < 1900) return ""; // ngày rỗng của Go (0001-01-01)
   return y && m && d ? `${d}/${m}/${y}` : s;
 };
 
