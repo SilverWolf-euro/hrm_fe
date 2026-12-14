@@ -15,11 +15,42 @@ const generateState = (bytes = 16) => {
 
 export const msRedirectUri = () => `${window.location.origin}/callback/microsoft`;
 
+// Lưu NHIỀU state đang chờ (mỗi lần bấm đăng nhập / mỗi tab 1 state) thay vì 1 khóa duy nhất:
+// trước đây mở 2 tab hoặc bấm đăng nhập 2 lần → state tab sau ghi đè tab trước → callback báo lệch state.
+const STATES_KEY = "oauth_states";
+const STATE_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_STATES = 10;
+
+function readPendingStates() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STATES_KEY) || "[]");
+    const now = Date.now();
+    return Array.isArray(list) ? list.filter((s) => s && s.v && now - s.t < STATE_TTL_MS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function addPendingState(state) {
+  const list = [...readPendingStates(), { v: state, t: Date.now() }].slice(-MAX_PENDING_STATES);
+  localStorage.setItem(STATES_KEY, JSON.stringify(list));
+}
+
+// Trả về true nếu state hợp lệ (do chính trình duyệt này tạo, còn hạn) và xoá nó khỏi danh sách.
+export function consumePendingState(state) {
+  const list = readPendingStates();
+  const legacy = localStorage.getItem("oauth_state");
+  localStorage.removeItem("oauth_state");
+  const ok = !!state && (list.some((s) => s.v === state) || legacy === state);
+  localStorage.setItem(STATES_KEY, JSON.stringify(list.filter((s) => s.v !== state)));
+  return ok;
+}
+
 export function startMicrosoftLogin({ resetRetry = true } = {}) {
   if (resetRetry) sessionStorage.removeItem(MS_RETRY_KEY);
   const state = generateState(16);
   // Lưu state để kiểm tra ở callback
-  localStorage.setItem("oauth_state", state);
+  addPendingState(state);
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
     response_type: "code",

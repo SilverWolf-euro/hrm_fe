@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { setPermissionsFromToken } from "../utils/permissionStore";
-import { msRedirectUri, retryMicrosoftLogin, MS_RETRY_KEY } from "../utils/msLogin";
+import { msRedirectUri, retryMicrosoftLogin, consumePendingState, MS_RETRY_KEY } from "../utils/msLogin";
 
 // Mã code Microsoft chỉ dùng được 1 lần → ghi nhớ code đã gửi để không đổi lại (StrictMode / reload)
 const USED_CODE_KEY = "ms_login_used_code";
@@ -44,11 +44,9 @@ export default function MicrosoftCallback() {
         }
 
         // Kiểm tra state (chống CSRF). Lệch state thường do mở nhiều tab đăng nhập → thử lại luồng mới.
-        const savedState = localStorage.getItem("oauth_state");
-        if (savedState && state !== savedState) {
-          throw new RetryableError("State không hợp lệ");
+        if (!consumePendingState(state)) {
+          throw new RetryableError("state không hợp lệ hoặc đã hết hạn");
         }
-        localStorage.removeItem("oauth_state");
         sessionStorage.setItem(USED_CODE_KEY, code);
 
         const apiUrl = `${process.env.REACT_APP_BASE_API}/api/v1/authenticate/microsoftCallback`;
@@ -101,7 +99,7 @@ export default function MicrosoftCallback() {
           setMessage("Đang đăng nhập lại...");
           return;
         }
-        failToLogin("Có lỗi khi xử lý đăng nhập Microsoft. Vui lòng thử lại.");
+        failToLogin(`Có lỗi khi xử lý đăng nhập Microsoft (${err?.message || "không rõ"}). Vui lòng thử lại.`);
       }
     };
 
