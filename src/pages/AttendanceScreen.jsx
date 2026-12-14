@@ -559,6 +559,7 @@ export default function AttendanceScreen() {
               year={year}
               month={month}
               area={area}
+              sideBySide
               onDayClick={area === "Nhà máy" ? undefined : (rec, dayIdx) => openDetailModal(rec, empCalendarIdx, dayIdx)}
             />
           </div>

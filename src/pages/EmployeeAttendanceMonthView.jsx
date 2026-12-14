@@ -63,7 +63,8 @@ const LABEL_STYLE = {
   leave: "text-blue-600 border-blue-400",
 };
 
-export default function EmployeeAttendanceMonthView({ employee, year, month, area, onDayClick }) {
+// sideBySide: luôn đặt bảng tổng hợp bên phải (dùng trong popup), không phụ thuộc breakpoint màn hình
+export default function EmployeeAttendanceMonthView({ employee, year, month, area, onDayClick, sideBySide = false }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const lastDay = new Date(year, month, 0).getDate();
@@ -107,8 +108,8 @@ export default function EmployeeAttendanceMonthView({ employee, year, month, are
   const isFactory = area === "Nhà máy";
 
   return (
-    <div className="flex flex-col xl:flex-row gap-4">
-      <div className="flex-1 bg-white border rounded overflow-x-auto">
+    <div className={"flex gap-4 " + (sideBySide ? "flex-row" : "flex-col xl:flex-row")}>
+      <div className="flex-1 min-w-0 bg-white border rounded overflow-x-auto">
         <div className="px-4 py-3 border-b flex items-baseline gap-3">
           <span className="font-semibold text-blue-700 text-base">{employee.employeeName}</span>
           <span className="text-xs text-gray-500">Mã NV: {employee.employeeId}</span>
@@ -175,7 +176,7 @@ export default function EmployeeAttendanceMonthView({ employee, year, month, are
         </table>
       </div>
 
-      <div className="xl:w-[360px] shrink-0 bg-white border rounded p-4 self-start">
+      <div className={(sideBySide ? "w-[320px]" : "xl:w-[360px]") + " shrink-0 bg-white border rounded p-4 self-start"}>
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="border rounded p-3">
             <div className="text-xs text-gray-500">Công thực tế</div>
