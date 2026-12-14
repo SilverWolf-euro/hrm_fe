@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import EmployeeAttendanceCalendar from "./EmployeeAttendanceCalendar";
 import EmployeeAttendanceMonthView from "./EmployeeAttendanceMonthView";
 // import { searchWorkLocation } from "../services/workLocationService";
 import employeeService from "../services/employeeService";
@@ -224,7 +223,7 @@ export default function AttendanceScreen() {
   const [showModal, setShowModal] = useState(false);
   const [selected, setSelected] = useState(null);
   const [showEmpCalendar, setShowEmpCalendar] = useState(false);
-  const [empCalendarData, setEmpCalendarData] = useState(null);
+  const [empCalendarIdx, setEmpCalendarIdx] = useState(null);
   const navigate = useNavigate();
 
   const days = getDaysInMonth(year, month);
@@ -388,11 +387,17 @@ export default function AttendanceScreen() {
             {data.map((emp, empIdx) => (
               <tr key={emp.employeeId}>
                 <td className="border px-2 py-1 text-center sticky left-0 bg-white z-10" style={{ width: 50, minWidth: 50, maxWidth: 50 }}>{empIdx + 1}</td>
-                <td className="border px-2 py-1 font-bold text-blue-700 sticky bg-white z-10" style={{ left: 50, width: 80, minWidth: 80, maxWidth: 80 }}>{emp.employeeId}</td>
+                <td
+                  className="border px-2 py-1 font-bold text-blue-700 underline cursor-pointer hover:text-blue-900 sticky bg-white z-10"
+                  style={{ left: 50, width: 80, minWidth: 80, maxWidth: 80 }}
+                  onClick={() => { setEmpCalendarIdx(empIdx); setShowEmpCalendar(true); }}
+                >
+                  {emp.employeeId}
+                </td>
                 <td
                   className="border px-2 py-1 text-blue-700 underline cursor-pointer hover:text-blue-900 sticky bg-white z-10"
                   style={{ left: 130, width: 140, minWidth: 140, maxWidth: 140 }}
-                  onClick={() => { setEmpCalendarData(emp); setShowEmpCalendar(true); }}
+                  onClick={() => { setEmpCalendarIdx(empIdx); setShowEmpCalendar(true); }}
                 >
                   {emp.employeeName}
                 </td>
@@ -534,14 +539,30 @@ export default function AttendanceScreen() {
         onSave={handleSaveDetail}
         leaveTypes={LEAVE_TYPE_SYMBOLS}
       />
-      {showEmpCalendar && empCalendarData && (
-        <EmployeeAttendanceCalendar
-          employee={empCalendarData}
-          year={year}
-          month={month}
-          area={area}
-          onClose={() => setShowEmpCalendar(false)}
-        />
+      {showEmpCalendar && empCalendarIdx !== null && data[empCalendarIdx] && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-40"
+          onClick={() => setShowEmpCalendar(false)}
+        >
+          <div
+            className="bg-gray-50 rounded shadow-lg p-4 pt-10 w-[1400px] max-w-[98vw] max-h-[95vh] overflow-auto relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="absolute top-2 right-3 text-2xl leading-none text-gray-400 hover:text-black"
+              onClick={() => setShowEmpCalendar(false)}
+            >
+              ×
+            </button>
+            <EmployeeAttendanceMonthView
+              employee={data[empCalendarIdx]}
+              year={year}
+              month={month}
+              area={area}
+              onDayClick={area === "Nhà máy" ? undefined : (rec, dayIdx) => openDetailModal(rec, empCalendarIdx, dayIdx)}
+            />
+          </div>
+        </div>
       )}
     </div>
     
