@@ -23,6 +23,15 @@ function countDirectory(params = {}) {
   return api.get('/api/v1/employee/counts', { params: clean }).then(res => res.data?.data);
 }
 
+// Import hồ sơ nhân sự từ Excel → { total, created, updated, errors: [{ row, message }] }
+function importEmployees(file) {
+  const form = new FormData();
+  form.append("file", file);
+  return api
+    .post('/api/v1/employee/import', form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 300000 })
+    .then(res => res.data?.data);
+}
+
 // 2. Chi tiết nhân viên theo id
 function getDetail(id) {
   return api.get(`/api/v1/employee/${id}`).then(res => res.data);
@@ -206,6 +215,7 @@ const employeeService = {
   getList,
   searchDirectory,
   countDirectory,
+  importEmployees,
   getFilter,
   getDetail,
   getRelatives,

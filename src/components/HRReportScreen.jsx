@@ -1,12 +1,15 @@
 // Nhân sự › Hồ sơ › Hồ sơ nhân sự (Spec HRM UI v1 §9)
 // Trái: lọc trạng thái (badge số lượng) + cây phòng ban (gồm phòng ban con). Phải: tìm kiếm + bảng nhân sự.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import employeeService from "../services/employeeService";
 import { getDepartmentTree } from "../services/departmentService";
-import { Icon, PageHeader, Pagination, SearchInput, TableBodyState, parseApiError, toast } from "./ui";
+import { Icon, Modal, PageHeader, Pagination, SearchInput, TableBodyState, parseApiError, toast } from "./ui";
 import { exportTableToExcel } from "../utils/excelExport";
+import { downloadEmployeeImportTemplate } from "../utils/employeeImportTemplate";
+
+const GENDER_LABEL = { M: "Nam", F: "Nữ" };
 
 const PAGE_SIZE = 50;
 
@@ -181,6 +184,7 @@ export default function HRReportScreen() {
         toast.error("Không có dữ liệu để xuất.");
         return;
       }
+      // Cột theo file "Hồ sơ nhân sự" (Spec HoSoNhanSu_20261214) — cùng thứ tự với File mẫu import
       const columns = [
         { title: "STT", width: 6, center: true, value: (e, i) => i + 1 },
         { title: "Mã NV", width: 10, center: true, value: (e) => e.attendanceCode || e.id },
@@ -188,14 +192,17 @@ export default function HRReportScreen() {
         { title: "Phòng ban", width: 28, value: (e) => e.departmentName || "" },
         { title: "Vị trí công việc", width: 24, value: (e) => e.positionName || e.jobTitle || "" },
         { title: "Trạng thái", width: 12, value: (e) => (STATUS_BADGE[e.status] || STATUS_BADGE.OFFICIAL).label },
-        { title: "Điện thoại", width: 14, value: (e) => String(e.personalPhone || e.companyPhone || "") },
+        { title: "Số điện thoại cá nhân", width: 14, value: (e) => String(e.personalPhone || e.companyPhone || "") },
         { title: "Email công ty", width: 28, value: (e) => e.companyEmail || "" },
         { title: "Ngày sinh", width: 12, center: true, value: (e) => fmtDate(e.birthDate) },
-        { title: "Tuổi", width: 7, center: true, value: (e) => age(e.birthDate) },
+        { title: "Giới tính", width: 10, center: true, value: (e) => GENDER_LABEL[e.gender] || e.gender || "" },
+        { title: "Dân tộc", width: 10, value: (e) => e.ethnicity || "" },
+        { title: "Địa chỉ thường trú", width: 40, value: (e) => e.permanentAddress || "" },
+        { title: "CMND/CCCD", width: 16, value: (e) => String(e.citizenIdCard || "") },
         { title: "Ngày vào làm", width: 12, center: true, value: (e) => fmtDate(e.joinDate) },
-        { title: "Thâm niên", width: 16, value: (e) => seniority(e.joinDate, e.status === "RESIGNED" ? e.resignDate : null) },
         { title: "Ngày nghỉ việc", width: 12, center: true, value: (e) => fmtDate(e.resignDate) },
-        { title: "CMND/CCCD", width: 16, value: (e) => String(e.citizenIdCard || e.idNumber || "") },
+        { title: "Thâm niên", width: 16, value: (e) => seniority(e.joinDate, e.status === "RESIGNED" ? e.resignDate : null) },
+        { title: "Trình độ", width: 14, value: (e) => e.highestDegree || "" },
       ];
       const statusLabel = STATUS_FILTERS.find((f) => f.value === status)?.label;
       await exportTableToExcel({
@@ -213,6 +220,41 @@ export default function HRReportScreen() {
     }
   };
 
+  // ---- Import excel (tab "File mẫu import") ----
+  const fileRef = useRef(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const opts = await employeeService.getFilter().catch(() => []);
+      const names = (f) => (Array.isArray(opts) ? opts : []).filter((o) => o.filter === f).map((o) => o.label);
+      await downloadEmployeeImportTemplate({ departments: names("DEPARTMENT"), positions: names("POSITION") });
+    } catch (err) {
+      toast.error(parseApiError(err, "Không tải được file mẫu").message);
+    }
+  };
+
+  const handleImportFile = async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    if (!/\.xlsx$/i.test(file.name)) {
+      toast.error("Chỉ hỗ trợ file .xlsx");
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await employeeService.importEmployees(file);
+      setImportResult({ fileName: file.name, ...(res || {}) });
+      if (res && !res.errors?.length) load();
+    } catch (err) {
+      toast.error(parseApiError(err, "Import thất bại").message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const toggleAll = () =>setSelected(allChecked ? new Set() : new Set(data.items.map((e) => e.id)));
   const toggleOne = (id) =>
     setSelected((prev) => {
@@ -227,6 +269,19 @@ export default function HRReportScreen() {
         title="Hồ sơ nhân sự"
         actions={
           <>
+            <button className="hrm-btn hrm-btn-secondary" onClick={handleDownloadTemplate}>
+              <Icon.ArrowDown width="16" height="16" /> File mẫu
+            </button>
+            <button className="hrm-btn hrm-btn-secondary" onClick={() => fileRef.current?.click()} disabled={importing}>
+              <Icon.ArrowDown width="16" height="16" style={{ transform: "rotate(180deg)" }} /> {importing ? "Đang import..." : "Import excel"}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden"
+              onChange={handleImportFile}
+            />
             <button className="hrm-btn hrm-btn-secondary" onClick={handleExport} disabled={exporting}>
               <Icon.ArrowDown width="16" height="16" /> {exporting ? "Đang xuất..." : "Xuất excel"}
             </button>
@@ -324,7 +379,7 @@ export default function HRReportScreen() {
               }}
             >
               <option value="">Tất cả địa điểm</option>
-              <option value="2">Văn phòng</option>
+              <option value="2">Văn phòng HN</option>
               <option value="4">Nhà máy</option>
             </select>
           </div>
@@ -401,6 +456,54 @@ export default function HRReportScreen() {
           <Pagination page={page} size={PAGE_SIZE} total={data.total} onChange={setPage} unit="Nhân sự" />
         </section>
       </div>
+
+      <Modal
+        open={!!importResult}
+        title="Kết quả import hồ sơ nhân sự"
+        width={640}
+        onClose={() => setImportResult(null)}
+        footer={
+          <button className="hrm-btn hrm-btn-primary" onClick={() => setImportResult(null)}>
+            Đóng
+          </button>
+        }
+      >
+        {importResult && (
+          <div className="text-[14px]">
+            <div className="text-gray-500 mb-3">File: {importResult.fileName}</div>
+            {importResult.errors?.length ? (
+              <>
+                <div className="mb-2 font-semibold" style={{ color: "#dc2626" }}>
+                  Có {importResult.errors.length} dòng lỗi — chưa import dữ liệu. Vui lòng sửa file và import lại.
+                </div>
+                <div className="hrm-table-wrap" style={{ maxHeight: 360 }}>
+                  <table className="hrm-table is-compact">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 70 }}>Dòng</th>
+                        <th>Lỗi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importResult.errors.map((er, i) => (
+                        <tr key={i}>
+                          <td>{er.row || "-"}</td>
+                          <td>{er.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center gap-2" style={{ color: "var(--color-success, #16a34a)" }}>
+                <Icon.CheckCircle />
+                Import thành công {importResult.total} dòng: thêm mới {importResult.created}, cập nhật {importResult.updated} nhân viên.
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
