@@ -237,6 +237,7 @@ function CreateUserModal({ isOpen, onClose, onSave, roles, employees, usedEmails
       await onSave({
         email: form.email.trim(),
         user_name: form.userName.trim(),
+        full_name: form.fullName,
         password: form.password,
         roles_id: form.rolesId,
         status: form.status ? 1 : 0,
