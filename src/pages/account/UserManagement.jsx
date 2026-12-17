@@ -545,7 +545,7 @@ export default function UserManagement() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50/60">
-                {["STT", "Email", "Họ và tên", "Trạng thái", "Thao tác"].map(h => (
+                {["STT", "Email", "Tên đăng nhập", "Họ và tên", "Trạng thái", "Thao tác"].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">
                     {h}
                   </th>
@@ -554,14 +554,15 @@ export default function UserManagement() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">Đang tải...</td></tr>
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">Đang tải...</td></tr>
               ) : pageData.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">Không có dữ liệu</td></tr>
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">Không có dữ liệu</td></tr>
               ) : (
                 pageData.map((row, idx) => (
                   <tr key={row.user_id || row.email} className="hover:bg-blue-50/30 transition-colors">
                     <td className="px-4 py-3 w-12 text-gray-400 text-xs">{(page - 1) * PAGE_SIZE + idx + 1}</td>
                     <td className="px-4 py-3 font-semibold text-blue-600">{row.email}</td>
+                    <td className="px-4 py-3 text-gray-700">{row.user_name || "—"}</td>
                     <td className="px-4 py-3 font-medium text-gray-800">{row.full_name || row.user_name}</td>
                     <td className="px-4 py-3">
                       <StatusBadge active={row.status} />
