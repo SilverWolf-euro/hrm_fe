@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHeader, Icon, SubmitButton, toast, parseApiError } from "../../components/ui";
 import resignationService from "../../services/resignationService";
@@ -8,11 +8,96 @@ import { fmtDate, todayISO } from "../../utils/text";
 const emptyWork = () => ({ completed: "", uncompleted: "", plan: "", note: "" });
 const emptyAsset = () => ({ assetName: "", quantity: "", condition: "", note: "" });
 const optLabel = (o) => [o.fullName, o.positionName, o.departmentName].filter(Boolean).join(" – ");
+const foldVN = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d");
+
+// Dropdown có ô tìm kiếm theo tên / mã NV (không phân biệt dấu)
+function ReceiverSelect({ options, value, onChange, invalid, emptyText }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const boxRef = useRef(null);
+  const selected = options.find((o) => o.id === value);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (ev) => {
+      if (boxRef.current && !boxRef.current.contains(ev.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  const list = useMemo(() => {
+    const k = foldVN(q.trim());
+    return k ? options.filter((o) => foldVN(`${o.code || ""} ${o.fullName}`).includes(k)) : options;
+  }, [options, q]);
+
+  const pick = (id) => {
+    onChange(id);
+    setOpen(false);
+    setQ("");
+  };
+
+  return (
+    <div className="relative" ref={boxRef}>
+      <button
+        type="button"
+        className={`hrm-select ${invalid ? "is-invalid" : ""}`}
+        style={{ textAlign: "left", width: "100%", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {selected ? optLabel(selected) : <span className="text-gray-500">-- Chọn người nhận bàn giao --</span>}
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg">
+          <div className="p-2 border-b border-gray-100">
+            <input
+              autoFocus
+              className="hrm-input"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setOpen(false);
+                if (e.key === "Enter" && list.length === 1) {
+                  e.preventDefault();
+                  pick(list[0].id);
+                }
+              }}
+              placeholder="Tìm theo tên hoặc mã nhân viên..."
+            />
+          </div>
+          <ul className="max-h-64 overflow-y-auto py-1 text-sm">
+            {value && (
+              <li>
+                <button type="button" className="w-full text-left px-3 py-2 text-gray-500 hover:bg-gray-50" onClick={() => pick("")}>
+                  -- Bỏ chọn --
+                </button>
+              </li>
+            )}
+            {list.length === 0 && <li className="px-3 py-2 text-gray-400">{options.length ? "Không tìm thấy nhân sự phù hợp" : emptyText}</li>}
+            {list.map((o) => (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  className={`w-full text-left px-3 py-2 hover:bg-blue-50 ${o.id === value ? "bg-blue-50 font-semibold" : ""}`}
+                  onClick={() => pick(o.id)}
+                >
+                  <div>{o.code ? `${o.code} - ${o.fullName}` : o.fullName}</div>
+                  <div className="text-xs text-gray-400">{[o.positionName, o.departmentName].filter(Boolean).join(" · ")}</div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ResignationRequestForm() {
   const navigate = useNavigate();
   const [me, setMe] = useState(null);
-  const [options, setOptions] = useState([]);
+  const [workOptions, setWorkOptions] = useState([]);
+  const [assetOptions, setAssetOptions] = useState([]);
   const [lastWorkingDate, setLastWorkingDate] = useState("");
   const [reason, setReason] = useState("");
   const [workReceiverId, setWorkReceiverId] = useState("");
@@ -24,10 +109,14 @@ export default function ResignationRequestForm() {
 
   useEffect(() => {
     resignationService.me().then(setMe).catch((err) => toast.error(parseApiError(err).message));
-    resignationService.employeeOptions().then((o) => setOptions(o || [])).catch(() => setOptions([]));
+    // Bàn giao công việc: cùng phòng ban + Ban Giám đốc; Bàn giao tài sản: Phòng HCNS
+    resignationService.employeeOptions("work").then((o) => setWorkOptions(o || [])).catch(() => setWorkOptions([]));
+    resignationService.employeeOptions("asset").then((o) => setAssetOptions(o || [])).catch(() => setAssetOptions([]));
   }, []);
 
-  const receiverOptions = useMemo(() => options.filter((o) => o.id !== me?.employee?.id), [options, me]);
+  const myId = me?.employee?.id;
+  const workReceivers = useMemo(() => workOptions.filter((o) => o.id !== myId), [workOptions, myId]);
+  const assetReceivers = useMemo(() => assetOptions.filter((o) => o.id !== myId), [assetOptions, myId]);
   const today = todayISO();
 
   const updRow = (setter, idx, key, value) => setter((rows) => rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)));
@@ -93,16 +182,6 @@ export default function ResignationRequestForm() {
     </div>
   );
   const err = (k) => errors[k] && <div className="hrm-field-error">{errors[k]}</div>;
-  const ReceiverSelect = ({ value, onChange, invalid }) => (
-    <select className={`hrm-select ${invalid ? "is-invalid" : ""}`} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">-- Chọn người nhận bàn giao --</option>
-      {receiverOptions.map((o) => (
-        <option key={o.id} value={o.id}>
-          {optLabel(o)}
-        </option>
-      ))}
-    </select>
-  );
 
   return (
     <div>
@@ -165,7 +244,16 @@ export default function ResignationRequestForm() {
         <div className="font-semibold mb-3">Bàn giao công việc</div>
         <div className="mb-3" style={{ maxWidth: 520 }}>
           <label className="hrm-label">Người nhận bàn giao</label>
-          <ReceiverSelect value={workReceiverId} onChange={setWorkReceiverId} invalid={!!errors.workReceiverId} />
+          <ReceiverSelect
+            options={workReceivers}
+            value={workReceiverId}
+            onChange={(id) => {
+              setWorkReceiverId(id);
+              setErrors((x) => ({ ...x, workReceiverId: undefined }));
+            }}
+            invalid={!!errors.workReceiverId}
+            emptyText="Không có nhân sự cùng phòng ban hoặc Ban Giám đốc"
+          />
           {err("workReceiverId")}
         </div>
         <div className="hrm-table-wrap">
@@ -208,7 +296,16 @@ export default function ResignationRequestForm() {
         <div className="font-semibold mb-3">Bàn giao tài sản</div>
         <div className="mb-3" style={{ maxWidth: 520 }}>
           <label className="hrm-label">Người nhận bàn giao</label>
-          <ReceiverSelect value={assetReceiverId} onChange={setAssetReceiverId} invalid={!!errors.assetReceiverId} />
+          <ReceiverSelect
+            options={assetReceivers}
+            value={assetReceiverId}
+            onChange={(id) => {
+              setAssetReceiverId(id);
+              setErrors((x) => ({ ...x, assetReceiverId: undefined }));
+            }}
+            invalid={!!errors.assetReceiverId}
+            emptyText="Không có nhân sự Phòng Hành chính nhân sự"
+          />
           {err("assetReceiverId")}
         </div>
         <div className="hrm-table-wrap">

@@ -8,7 +8,8 @@ const data = (res) => res.data?.data;
 const resignationService = {
   list: (params) => api.get(BASE, { params }).then(data),
   me: () => api.get(`${BASE}/me`).then(data),
-  employeeOptions: () => api.get(`${BASE}/employee-options`).then(data),
+  // scope: "work" = cùng phòng ban + Ban Giám đốc; "asset" = Phòng HCNS; bỏ trống = tất cả
+  employeeOptions: (scope) => api.get(`${BASE}/employee-options`, { params: scope ? { scope } : {} }).then(data),
   create: (body) => api.post(BASE, body).then((res) => res.data),
   detail: (id) => api.get(`${BASE}/${id}`).then(data),
   approve: (id, note) => api.post(`${BASE}/${id}/approve`, { note }).then((res) => res.data),
