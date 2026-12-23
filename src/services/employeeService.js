@@ -23,13 +23,53 @@ function countDirectory(params = {}) {
   return api.get('/api/v1/employee/counts', { params: clean }).then(res => res.data?.data);
 }
 
-// Import hồ sơ nhân sự từ Excel → { total, created, updated, errors: [{ row, message }] }
-function importEmployees(file) {
+// Import hồ sơ nhân sự từ Excel (File mẫu 10 sheet) → { total, created, updated, errors: [{ sheet, row, message }] }
+// employeeId: import từ màn chi tiết — chỉ nhận dữ liệu của nhân viên đó
+function importEmployees(file, employeeId) {
   const form = new FormData();
   form.append("file", file);
+  if (employeeId) form.append("employeeId", employeeId);
   return api
     .post('/api/v1/employee/import', form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 300000 })
     .then(res => res.data?.data);
+}
+
+// ===== HRM_21.12: hồ sơ mở rộng =====
+// Dữ liệu đầy đủ để xuất Excel: ids = mã hệ thống (s_id)
+function exportProfiles(ids) {
+  return api.post('/api/v1/employee-profile/export', { ids }, { timeout: 300000 }).then(res => res.data?.data || []);
+}
+
+const profileList = (name) => ({
+  get: (empId) => api.get(`/api/v1/employee-profile/${encodeURIComponent(empId)}/${name}`).then(res => res.data?.data || []),
+  // Lưu toàn bộ danh sách (dòng không gửi lên sẽ bị xóa)
+  save: (empId, items) => api.put(`/api/v1/employee-profile/${encodeURIComponent(empId)}/${name}`, items || []).then(res => res.data?.data || []),
+});
+const educations = profileList("educations");
+const contracts = profileList("contracts");
+const insuranceHistories = profileList("insurance-histories");
+const dependents = profileList("dependents");
+const bankAccounts = profileList("bank-accounts");
+
+// Tệp đính kèm → { path, name }
+function uploadProfileFile(file) {
+  const form = new FormData();
+  form.append("file", file);
+  return api
+    .post('/api/v1/employee-profile/files', form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 300000 })
+    .then(res => res.data?.data);
+}
+
+async function downloadProfileFile(path, name) {
+  const res = await api.get('/api/v1/employee-profile/files', { params: { path, name }, responseType: 'blob' });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name || 'tep-dinh-kem';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // 2. Chi tiết nhân viên theo id
@@ -216,6 +256,14 @@ const employeeService = {
   searchDirectory,
   countDirectory,
   importEmployees,
+  exportProfiles,
+  educations,
+  contracts,
+  insuranceHistories,
+  dependents,
+  bankAccounts,
+  uploadProfileFile,
+  downloadProfileFile,
   getFilter,
   getDetail,
   getRelatives,

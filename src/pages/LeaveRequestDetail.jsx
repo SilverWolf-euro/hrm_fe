@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getLeaveRequestDetail, approveOrRejectLeaveRequest, approveLeaveRequestV2, rejectLeaveRequestV2 } from "../services/leaveRequestService";
 import ApprovalTimeline, { FlowConfigErrorTag } from "../components/ApprovalTimeline";
+import { fmtDate } from "../utils/text";
 import { Modal, parseApiError, toast } from "../components/ui";
 import LeaveStatusPill from "../components/LeaveStatusPill";
 
@@ -181,14 +182,14 @@ export default function LeaveRequestDetail({ code, userRole = "HR", onClose, onA
   };
 
   const info = [
-    ["Ngày tạo đơn", localData.createdDate],
+    ["Ngày tạo đơn", fmtDate(localData.createdDate)],
     ["Mã nhân viên", localData.employeeCode],
     ["Họ và tên", localData.name],
     ["Bộ phận", localData.department],
     ["Loại nghỉ phép", localData.leaveType],
     ["Số ngày nghỉ", localData.leaveDays],
-    ["Từ ngày", localData.fromDate || "-"],
-    ["Đến ngày", localData.toDate || "-"],
+    ["Từ ngày", fmtDate(localData.fromDate) || "-"],
+    ["Đến ngày", fmtDate(localData.toDate) || "-"],
   ];
   const openAction = (type) => {
     setShowActionPopup(type);
@@ -262,7 +263,7 @@ export default function LeaveRequestDetail({ code, userRole = "HR", onClose, onA
               Tiến trình duyệt {localData.flowConfigError && <FlowConfigErrorTag />}
             </div>
             {localData.flowVersion === "V2" ? (
-              <ApprovalTimeline steps={localData.approvalSteps} />
+              <ApprovalTimeline steps={localData.approvalSteps} hideLevel />
             ) : localData.approvalHistory && localData.approvalHistory.length > 0 ? (
               <div className="flex flex-col gap-2">
                 {localData.approvalHistory.map((step, idx) => (
@@ -272,7 +273,7 @@ export default function LeaveRequestDetail({ code, userRole = "HR", onClose, onA
                       <LeaveStatusPill label={step.status} />
                     </div>
                     <div className="text-xs text-gray-700">Người duyệt: <b>{step.approverName}</b></div>
-                    <div className="text-xs text-gray-700">Ngày duyệt: <b>{step.approvalDate}</b></div>
+                    <div className="text-xs text-gray-700">Ngày duyệt: <b>{fmtDate(step.approvalDate)}</b></div>
                     {step.comment && <div className="text-xs text-gray-700">Nhận xét: <b>{step.comment}</b></div>}
                   </div>
                 ))}

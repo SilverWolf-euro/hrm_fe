@@ -255,6 +255,15 @@
 .hrm-search .hrm-input {
   padding-left: 36px;
 }
+/* DatePicker antd (components/DateInput.jsx) cùng kích thước với .hrm-input */
+.hrm-date-input.ant-picker {
+  height: 40px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-control);
+}
+.hrm-date-input.ant-picker input {
+  font-size: 14px;
+}
 
 /* ---------- Card / table ---------- */
 .hrm-card {

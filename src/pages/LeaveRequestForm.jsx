@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { createLeaveRequest } from "../services/leaveRequestService";
 import { searchLeaveTypes } from "../services/leaveTypeService";
 import { PageHeader } from "../components/ui";
+import DateInput from "../components/DateInput";
+import { fmtDate } from "../utils/text";
 
 // Lấy thông tin người gửi từ userInfo / access_token (giải mã Unicode chuẩn)
 function b64DecodeUnicode(str) {
@@ -197,13 +199,13 @@ export function LeaveRequestFormBody({ onCancel, onSuccess }) {
           <label className="hrm-label">
             Từ ngày<span className="hrm-required">*</span>
           </label>
-          <input type="date" name="fromDate" value={form.fromDate} onChange={handleChange} className="hrm-input" />
+          <DateInput value={form.fromDate} onChange={(v) => setForm((prev) => ({ ...prev, fromDate: v }))} />
         </div>
         <div>
           <label className="hrm-label">
             Đến ngày<span className="hrm-required">*</span>
           </label>
-          <input type="date" name="toDate" value={form.toDate} min={form.fromDate || undefined} onChange={handleChange} className="hrm-input" />
+          <DateInput value={form.toDate} min={form.fromDate || undefined} onChange={(v) => setForm((prev) => ({ ...prev, toDate: v }))} />
         </div>
       </div>
 
@@ -226,14 +228,14 @@ export function LeaveRequestFormBody({ onCancel, onSuccess }) {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className={box}>
-              <div className="font-semibold mb-2">Ngày đầu ({form.fromDate})</div>
+              <div className="font-semibold mb-2">Ngày đầu ({fmtDate(form.fromDate)})</div>
               <div className="flex flex-col gap-1.5">
                 {radio("firstDayType", "full", "Cả ngày")}
                 {radio("firstDayType", "half", "Nửa ngày (Buổi chiều)")}
               </div>
             </div>
             <div className={box}>
-              <div className="font-semibold mb-2">Ngày cuối ({form.toDate})</div>
+              <div className="font-semibold mb-2">Ngày cuối ({fmtDate(form.toDate)})</div>
               <div className="flex flex-col gap-1.5">
                 {radio("lastDayType", "full", "Cả ngày")}
                 {radio("lastDayType", "half", "Nửa ngày (Buổi sáng)")}

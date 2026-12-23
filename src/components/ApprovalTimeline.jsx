@@ -23,7 +23,8 @@ export function FlowConfigErrorTag() {
   return <span className="hrm-pill hrm-pill-danger">{FLOW_CONFIG_ERROR}</span>;
 }
 
-export default function ApprovalTimeline({ steps = [] }) {
+// hideLevel: ẩn dòng cấp bậc duyệt (VD "Cấp 3 - Phó giám đốc") — màn đơn nghỉ phép (Spec HRM_21.12)
+export default function ApprovalTimeline({ steps = [], hideLevel = false }) {
   if (!steps.length) return <div className="text-xs text-gray-400">Chưa có tiến trình duyệt</div>;
   return (
     <ol className="relative m-0 p-0 list-none">
@@ -48,9 +49,11 @@ export default function ApprovalTimeline({ steps = [] }) {
                 </span>
               </div>
               <div className="text-sm text-gray-700 mt-1">• {s.departmentName}</div>
-              <div className="text-sm" style={{ color: "var(--color-primary)" }}>
-                • {s.levelLabel || `Cấp ${s.level}`}
-              </div>
+              {!hideLevel && (
+                <div className="text-sm" style={{ color: "var(--color-primary)" }}>
+                  • {s.levelLabel || `Cấp ${s.level}`}
+                </div>
+              )}
               {(s.status === "APPROVED" || s.status === "REJECTED") && (
                 <div className="text-xs text-gray-600 mt-1">
                   {s.status === "APPROVED" ? "Người duyệt" : "Người từ chối"}: <b>{s.actedByName || "-"}</b>

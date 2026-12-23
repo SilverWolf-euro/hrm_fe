@@ -54,6 +54,7 @@ export const MENU = [
         items: [
           { label: "Chức vụ", path: "/positions", requiredPermission: "position_view" },
           { label: "Phòng ban", path: "/departments", requiredPermission: "department_view" },
+          { label: "Hợp đồng", path: "/contract-categories", requiredPermission: "contract_category_view" },
         ],
       },
       {

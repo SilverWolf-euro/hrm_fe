@@ -38,6 +38,7 @@ import AttendanceDailyReport from "../pages/AttendanceDailyReport.jsx";
 import LeaveSummaryPage from "../pages/LeaveSummaryPage.jsx";
 import DepartmentManagement from "../pages/DepartmentManagement.jsx";
 import PositionManagement from "../pages/PositionManagement.jsx";
+import ContractCategoryManagement from "../pages/ContractCategoryManagement.jsx";
 import RoleManagement from "../pages/account/RoleManagement.jsx";
 import UserManagement from "../pages/account/UserManagement.jsx";
 import UserPermissionManagement from "../pages/account/UserPermissionManagement.jsx";
@@ -128,6 +129,7 @@ export default function AppRoutes() {
         <Route path="leave-summary" element={guard("leave-summary", <LeaveSummaryPage />)} />
         <Route path="departments" element={guard("departments", <DepartmentManagement />)} />
         <Route path="positions" element={guard("positions", <PositionManagement />)} />
+        <Route path="contract-categories" element={guard("contract-categories", <ContractCategoryManagement />)} />
         <Route path="role-management" element={guard("role-management", <RoleManagement />)} />
         <Route path="user-management" element={guard("user-management", <UserManagement />)} />
         <Route path="user-permission-management" element={guard("user-permission-management", <UserPermissionManagement />)} />

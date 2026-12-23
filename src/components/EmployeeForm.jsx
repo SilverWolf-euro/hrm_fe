@@ -2,7 +2,14 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import employeeService from "../services/employeeService";
+import contractCategoryService from "../services/contractCategoryService";
 import backIcon from "../assets/images/back.png";
+import { DateInput, MonthInput } from "./DateInput";
+import ProfileExcelActions from "./ProfileExcelActions";
+import { FileField, FileLink, InlineList } from "./employeeForm/ProfileWidgets";
+import { TERM_LABEL, fmtMonth, insuranceMonthsCount, seniorityText } from "../utils/profileExcel";
+import { fmtDate as fmtVN } from "../utils/text";
+import { parseApiError } from "./ui";
 
 /* ----------------------------------------------------------------------------
  * Hồ sơ nhân viên (tạo mới + cập nhật) — giao diện theo design HRM.
@@ -46,8 +53,10 @@ const STATUSES = [
 ];
 const RESIGNED = "Inactive";
 const CURRENCIES = ["VND", "USD", "EUR"];
-// TODO: thay bằng danh mục thật nếu backend có
+// Trình độ học vấn / chuyên môn — "Khác": tự nhập (Spec HRM_21.12 §3.2)
 const DEGREES = ["Trung học phổ thông", "Trung cấp", "Cao đẳng", "Đại học", "Thạc sĩ", "Tiến sĩ"];
+const OTHER = "Khác";
+const LOCATION_OTHER = "__OTHER__"; // Địa điểm làm việc "Khác" → ô nhập text
 const BANKS = ["Vietcombank", "VietinBank", "BIDV", "Agribank", "Techcombank", "MB Bank", "ACB", "VPBank", "Sacombank", "TPBank"];
 const INSURANCE_STATUS = ["Đang tham gia", "Tạm dừng", "Đã chốt sổ"];
 const REVIEW_TYPES = ["Đánh giá định kỳ", "Đánh giá đột xuất"];
@@ -123,8 +132,29 @@ const initialUiOnly = {
   insurance_months: "",
 };
 
-const LIST_KEYS = ["relatives", "emergencyContacts", "certificates", "salaries", "allowances", "dependents", "careers", "rewards", "reviews", "disciplines"];
+const LIST_KEYS = [
+  "relatives", "emergencyContacts", "educations", "salaries", "allowances", "dependents", "contracts", "insuranceHistories",
+  "bankAccounts", "careers", "rewards", "reviews", "disciplines",
+];
 const emptyLists = Object.fromEntries(LIST_KEYS.map((k) => [k, []]));
+
+// Danh sách lưu qua API /employee-profile/:id/... (lưu cả danh sách — dòng bị xóa trên màn hình sẽ bị xóa khi lưu)
+const PROFILE_LISTS = {
+  educations: { api: employeeService.educations, label: "Bằng cấp, chứng chỉ" },
+  contracts: { api: employeeService.contracts, label: "Lịch sử hợp đồng" },
+  insuranceHistories: { api: employeeService.insuranceHistories, label: "Quá trình đóng BH" },
+  dependents: { api: employeeService.dependents, label: "Người phụ thuộc" },
+  bankAccounts: { api: employeeService.bankAccounts, label: "Tài khoản nhận lương" },
+};
+const nul = (v) => (v === "" || v === undefined ? null : v);
+// Dòng trên màn hình → payload API
+const toProfileApi = {
+  educations: (r) => ({ id: r.id || "", degree: r.degree || "", major: r.major || "", school: r.school || "", graduationYear: r.graduationYear ? Number(r.graduationYear) : null }),
+  contracts: (r) => ({ id: r.id || "", name: r.name, termType: r.termType, fromDate: nul(r.fromDate), toDate: nul(r.toDate), filePath: nul(r.filePath), fileName: nul(r.fileName) }),
+  insuranceHistories: (r) => ({ id: r.id || "", amount: Number(digits(r.amount)) || 0, startMonth: r.startMonth, endMonth: nul(r.endMonth), reason: r.reason || "", filePath: nul(r.filePath), fileName: nul(r.fileName) }),
+  dependents: (r) => ({ id: r.id || "", fullName: (r.fullName || "").trim(), birthDate: nul(r.birthDate), idNumber: r.idNumber || "", relationship: r.relationship || "", taxCode: r.taxCode || "", filePath: nul(r.filePath), fileName: nul(r.fileName) }),
+  bankAccounts: (r) => ({ id: r.id || "", accountNo: (r.accountNo || "").trim(), bankName: r.bankName || "" }),
+};
 
 /* ---------------------------------- helpers --------------------------------- */
 
@@ -153,7 +183,6 @@ const safeGet = (fn, id) => fn(id).then((d) => (Array.isArray(d) ? d : [])).catc
 const fromApi = {
   relatives: (i) => ({ id: i.id || null, full_name: i.full_name || "", relationship: i.relationship || "", birth_date: fmtDate(i.birth_date), gender: i.gender || "" }),
   emergencyContacts: (i) => ({ id: i.id || null, full_name: i.full_name || "", relationship: i.relationship || "", phone: i.phone || "" }),
-  certificates: (i) => ({ id: i.id || null, certificate_name: i.certificate_name || "", classification: i.classification || "", major: i.major || "", issue_date: fmtDate(i.issue_date), expiry_date: fmtDate(i.expiry_date) }),
   salaries: (i) => ({ id: i.id || null, type: i.type || "", amount_old: digits(i.amount_old), amount_new: digits(i.amount_new), start_date: fmtDate(i.start_date) }),
   allowances: (i) => ({ id: i.id || null, type: i.type || "", amount: digits(i.amount_new), currency: i.currency || "VND", date: fmtDate(i.end_date) }),
   careers: (i) => ({ id: i.id || null, position: i.position || "", department: i.department || "", rank: i.rank || "", start_date: fmtDate(i.start_date), end_date: fmtDate(i.end_date) }),
@@ -164,7 +193,6 @@ const fromApi = {
 const toApi = {
   relatives: (r, employee_id, now) => ({ id: r.id ?? null, employee_id, full_name: r.full_name, birth_date: r.birth_date ? dayjs(r.birth_date).toISOString() : "", relationship: r.relationship, gender: r.gender, created_at: now, updated_at: now }),
   emergencyContacts: (r, employee_id) => ({ id: r.id ?? null, employee_id, full_name: r.full_name, relationship: r.relationship, phone: r.phone }),
-  certificates: (r, employee_id) => ({ id: r.id ?? null, employee_id, certificate_name: r.certificate_name, classification: r.classification, major: r.major, issue_date: localISO(r.issue_date), expiry_date: localISO(r.expiry_date) }),
   salaries: (r, employee_id) => ({ id: r.id ?? null, employee_id, type: r.type, amount_old: Number(digits(r.amount_old)), amount_new: Number(digits(r.amount_new)), start_date: localISO(r.start_date) }),
   allowances: (r, employee_id) => ({ id: r.id ?? "", employee_id, type: r.type, amount_new: Number(digits(r.amount)) || 0, currency: r.currency, end_date: utcISO(r.date) }),
   careers: (r, employee_id) => ({ id: r.id ?? null, employee_id, position: r.position, department: r.department, rank: r.rank, start_date: localISO(r.start_date), end_date: localISO(r.end_date) }),
@@ -192,21 +220,19 @@ const relativeCols = [
 const emergencyCols = [
   { key: "full_name", label: "Họ và tên", required: true, maxLength: 50 },
   { key: "relationship", label: "Mối quan hệ", required: true },
-  { key: "phone", label: "Số điện thoại", type: "tel", required: true },
-];
-const certificateCols = [
-  { key: "certificate_name", label: "Tên bằng cấp / chứng chỉ", required: true, maxLength: 100 },
-  { key: "classification", label: "Xếp loại / thang điểm", required: true },
-  { key: "major", label: "Chuyên ngành", required: true },
-  { key: "issue_date", label: "Ngày cấp", type: "date", required: true },
-  { key: "expiry_date", label: "Ngày hết hạn", type: "date" },
+  { key: "phone", label: "Số điện thoại", type: "tel", required: true, maxLength: 15 },
 ];
 const dependentCols = [
-  { key: "full_name", label: "Họ tên", required: true, maxLength: 20 },
-  { key: "birth_date", label: "Ngày sinh", type: "date" },
-  { key: "id_number", label: "Số CCCD / Mã định danh" },
-  { key: "relationship", label: "Mối quan hệ", maxLength: 10 },
-  { key: "tax_code", label: "Mã số thuế", maxLength: 10 },
+  { key: "fullName", label: "Họ tên", required: true, maxLength: 100 },
+  { key: "birthDate", label: "Ngày sinh", type: "date" },
+  { key: "idNumber", label: "Số CCCD / Mã định danh", maxLength: 20 },
+  { key: "relationship", label: "Mối quan hệ", maxLength: 50 },
+  { key: "taxCode", label: "Mã số thuế", maxLength: 20 },
+  { key: "file", label: "Tệp đính kèm", type: "file" },
+];
+const bankCols = [
+  { key: "accountNo", label: "Số tài khoản", required: true, maxLength: 50 },
+  { key: "bankName", label: "Ngân hàng", type: "combo", options: BANKS, maxLength: 100 },
 ];
 const salaryCols = (options) => [
   { key: "type", label: "Loại lương", type: "combo", options, required: true, maxLength: 50 },
@@ -401,6 +427,17 @@ function EditableTable({ name, columns, rows, onChange, onRemove, canRemove = ()
                       <datalist id={listId}>{c.options.map((o) => <option key={o} value={o} />)}</datalist>
                     </>
                   );
+                } else if (c.type === "date") {
+                  control = (
+                    <div className="min-w-[140px]">
+                      <DateInput value={v} onChange={(val) => update(r._key, c.key, val)} style={{ height: 36 }} />
+                    </div>
+                  );
+                } else if (c.type === "file") {
+                  control = (
+                    <FileField compact path={r.filePath} name={r.fileName}
+                      onChange={(f) => onChange(rows.map((x) => (x._key === r._key ? { ...x, filePath: f?.path || "", fileName: f?.name || "", _dirty: true } : x)))} />
+                  );
                 } else if (c.type === "money") {
                   control = (
                     <input inputMode="numeric" value={formatMoney(v)} placeholder="0"
@@ -459,6 +496,10 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
   const [filterOptions, setFilterOptions] = useState([]);
   const [activeNav, setActiveNav] = useState("s1");
   const [historyTab, setHistoryTab] = useState("careers");
+  const [changedLists, setChangedLists] = useState(() => new Set()); // danh sách PROFILE_LISTS đã thay đổi
+  const [contractNames, setContractNames] = useState([]); // Danh mục Hợp đồng (đang hoạt động)
+  const [locOther, setLocOther] = useState(false); // Địa điểm làm việc = "Khác"
+  const [loadFailed, setLoadFailed] = useState(() => new Set()); // danh sách tải lỗi → không lưu
 
   const employeeId = profile?.id || "";
 
@@ -466,6 +507,9 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     employeeService.getFilter()
       .then((data) => setFilterOptions(Array.isArray(data) ? data : []))
       .catch((err) => console.error("Lỗi lấy dữ liệu filter:", err));
+    contractCategoryService.options()
+      .then((items) => setContractNames(items.map((c) => c.name)))
+      .catch((err) => console.error("Lỗi lấy danh mục hợp đồng:", err));
   }, []);
 
   // Đổ dữ liệu từ profile vào form
@@ -499,26 +543,32 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
 
   // Tải các bảng chi tiết của nhân viên
   const loadLists = useCallback(async (id) => {
-    const [relatives, emergencyContacts, certificates, salaries, allowances, careers, rewards] = await Promise.all([
-      safeGet(employeeService.getRelatives, id),
-      safeGet(employeeService.getEmergencyContacts, id),
-      safeGet(employeeService.getCertificates, id),
-      safeGet(employeeService.getSalaries, id),
-      safeGet(employeeService.getAllowances, id),
-      safeGet(employeeService.getCareerHistories, id),
-      safeGet(employeeService.getRewardDisciplines, id),
+    const profileKeys = Object.keys(PROFILE_LISTS);
+    const [[relatives, emergencyContacts, salaries, allowances, careers, rewards], profileLists] = await Promise.all([
+      Promise.all([
+        safeGet(employeeService.getRelatives, id),
+        safeGet(employeeService.getEmergencyContacts, id),
+        safeGet(employeeService.getSalaries, id),
+        safeGet(employeeService.getAllowances, id),
+        safeGet(employeeService.getCareerHistories, id),
+        safeGet(employeeService.getRewardDisciplines, id),
+      ]),
+      // Lỗi tải → null: không cho lưu đè danh sách đó (tránh xóa dữ liệu khi lưu)
+      Promise.all(profileKeys.map((k) => PROFILE_LISTS[k].api.get(id).catch((e) => { console.error(e); return null; }))),
     ]);
+    setLoadFailed(new Set(profileKeys.filter((k, i) => profileLists[i] === null)));
     const map = (key, arr) => arr.map((i) => withKey(fromApi[key](i)));
     setLists((prev) => ({
       ...prev,
       relatives: map("relatives", relatives),
       emergencyContacts: map("emergencyContacts", emergencyContacts),
-      certificates: map("certificates", certificates),
       salaries: map("salaries", salaries),
       allowances: map("allowances", allowances),
       careers: map("careers", careers),
       rewards: map("rewards", rewards),
+      ...Object.fromEntries(profileKeys.map((k, i) => [k, (profileLists[i] || []).map((x) => withKey({ ...x }))])),
     }));
+    setChangedLists(new Set());
   }, []);
 
   useEffect(() => {
@@ -534,7 +584,6 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
   }, [file]);
 
   const getOptions = (filter) => filterOptions.filter((o) => o.filter === filter);
-  const contractOptions = getOptions("EMPLOYEE_CONTRACT");
   const comboOptions = (filter) => getOptions(filter).map((o) => o.label).filter((l) => normalize(l) !== "khac");
   const salaryTypeOptions = comboOptions("SALARY");
   const allowanceTypeOptions = comboOptions("ALLOWANCE");
@@ -546,11 +595,21 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     const { name, value, type, checked } = e.target;
     setUiField({ [name]: type === "checkbox" ? checked : value });
   };
-  const setList = (key) => (rows) => { setLists((prev) => ({ ...prev, [key]: rows })); setDirty(true); };
+  const setList = (key) => (rows) => {
+    setLists((prev) => ({ ...prev, [key]: rows }));
+    if (PROFILE_LISTS[key]) setChangedLists((prev) => new Set(prev).add(key));
+    setDirty(true);
+  };
   const addRow = (key, defaults = {}) => () => setList(key)([...lists[key], { ...withKey({ id: null, ...defaults }), _dirty: true }]);
 
-  // Xóa dòng: dòng đã lưu → gọi API xóa ngay (có xác nhận) như form cũ; dòng mới → bỏ khỏi bảng
+  // Xóa dòng: dòng đã lưu → gọi API xóa ngay (có xác nhận) như form cũ; dòng mới → bỏ khỏi bảng.
+  // Danh sách PROFILE_LISTS: bỏ khỏi bảng, xóa thật khi bấm lưu.
   const removeRow = (key) => async (row) => {
+    if (PROFILE_LISTS[key]) {
+      if (row.id && !window.confirm("Bạn có chắc chắn muốn xóa dòng này?")) return;
+      setList(key)(lists[key].filter((r) => r._key !== row._key));
+      return;
+    }
     if (!row.id) {
       setLists((prev) => ({ ...prev, [key]: prev[key].filter((r) => r._key !== row._key) }));
       return;
@@ -569,27 +628,38 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     rows: lists[key],
     onChange: setList(key),
     onRemove: removeRow(key),
-    canRemove: (r) => !r.id || !!removeApi[key],
+    canRemove: (r) => !r.id || !!removeApi[key] || !!PROFILE_LISTS[key],
   });
 
-  // Hợp đồng "Không xác định thời hạn" → khóa ô thời hạn
-  const contractLabel = useMemo(() => {
-    const opt = contractOptions.find((o) => String(o.value) === String(employee.employment_type));
-    return opt ? opt.label : employee.employment_type;
-  }, [contractOptions, employee.employment_type]);
-  const isIndefinite = normalize(contractLabel).includes("khong xac dinh");
+  // Địa điểm làm việc: giá trị ngoài danh mục → "Khác" + ô nhập text
+  const locationOptions = getOptions("WORK_LOCATION");
+  const isLocOther =
+    locOther || (!!employee.work_location && locationOptions.length > 0 && !locationOptions.some((o) => String(o.value) === String(employee.work_location)));
+  const handleLocationChange = (e) => {
+    const v = e.target.value;
+    if (v === LOCATION_OTHER) {
+      setLocOther(true);
+      if (!isLocOther) set({ work_location: "" });
+    } else {
+      setLocOther(false);
+      set({ work_location: v });
+    }
+  };
+
   const isResigned = employee.status === RESIGNED;
+  const seniority = seniorityText(employee.join_date, isResigned ? ui.resign_date : null);
+  const insuranceMonth = (employee.insurance_date || "").slice(0, 7);
+  const insuranceMonths = insuranceMonthsCount(insuranceMonth);
+  const contractChoices = useMemo(() => {
+    const names = [...contractNames];
+    lists.contracts.forEach((c) => c.name && !names.includes(c.name) && names.push(c.name));
+    return names;
+  }, [contractNames, lists.contracts]);
   const age = calcAge(employee.birth_date);
   const statusInfo = STATUSES.find((s) => s.value === employee.status);
   const positionLabel = getOptions("POSITION").find((o) => String(o.value) === String(employee.position_title))?.label || employee.position_title;
   const departmentLabel = getOptions("DEPARTMENT").find((o) => String(o.value) === String(employee.department_name))?.label || employee.department_name;
 
-  const handleContractChange = (e) => {
-    const value = e.target.value;
-    const opt = contractOptions.find((o) => String(o.value) === String(value));
-    set({ employment_type: value });
-    if (normalize(opt ? opt.label : value).includes("khong xac dinh")) setUi((p) => ({ ...p, contract_term_months: "" }));
-  };
   const handleStatusChange = (e) => {
     set({ status: e.target.value });
     if (e.target.value !== RESIGNED) setUi((p) => ({ ...p, resign_date: "" }));
@@ -618,8 +688,9 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
   const tables = [
     ["relatives", relativeCols, "Thành phần gia đình", "s1"],
     ["emergencyContacts", emergencyCols, "Người liên hệ khẩn cấp", "s1"],
-    ["certificates", certificateCols, "Bằng cấp, chứng chỉ", "s2"],
     ["salaries", salaryCols([]), "Mức lương", "s3"],
+    ["dependents", dependentCols, "Người phụ thuộc", "s4"],
+    ["bankAccounts", bankCols, "Tài khoản nhận lương", "s4"],
     ["allowances", allowanceCols([]), "Phụ cấp", "s3"],
     ["careers", careerCols, "Quá trình công tác", "s5", "careers"],
     ["rewards", rewardCols, "Khen thưởng", "s5", "rewards"],
@@ -630,6 +701,10 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     if (!employee.full_name.trim()) return { text: "Vui lòng nhập Họ và tên.", tab: "s1" };
     if (!String(employee.position_title || "").trim()) return { text: "Vui lòng chọn Chức danh / vị trí.", tab: "s3" };
     if (!String(employee.department_name || "").trim()) return { text: "Vui lòng chọn Phòng / Bộ phận.", tab: "s3" };
+    if (isLocOther && !String(employee.work_location || "").trim()) return { text: "Vui lòng nhập Địa điểm làm việc (Khác).", tab: "s3" };
+    if (String(employee.work_location || "").length > 100) return { text: "Địa điểm làm việc tối đa 100 ký tự.", tab: "s3" };
+    const accounts = lists.bankAccounts.map((b) => String(b.accountNo || "").trim()).filter(Boolean);
+    if (new Set(accounts).size !== accounts.length) return { text: "Tài khoản nhận lương: trùng số tài khoản.", tab: "s4" };
     for (const [key, cols, label, tab, subTab] of tables) {
       const bad = lists[key].some((r) => r._dirty && cols.some((c) => c.required && !String(r[c.key] ?? "").trim()));
       if (bad) return { text: `${label}: còn dòng thiếu thông tin bắt buộc (*).`, tab, subTab };
@@ -652,7 +727,21 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
     };
     batch("relatives", "Thành phần gia đình", employeeService.upsertRelatives);
     batch("emergencyContacts", "Người liên hệ khẩn cấp", employeeService.upsertEmergencyContacts);
-    batch("certificates", "Bằng cấp, chứng chỉ", employeeService.upsertCertificates);
+    // Danh sách mới (HRM_21.12): lưu cả danh sách; nhân viên mới → lưu nếu có dòng
+    Object.entries(PROFILE_LISTS).forEach(([key, { api, label }]) => {
+      const touched = changedLists.has(key) || (isNew && lists[key].length > 0);
+      if (!touched) return;
+      if (loadFailed.has(key)) {
+        failed.push(`${label} (chưa tải được dữ liệu cũ — vui lòng tải lại trang)`);
+        return;
+      }
+      jobs.push(
+        api.save(empId, lists[key].map(toProfileApi[key])).catch((ex) => {
+          console.error(label, ex);
+          failed.push(`${label}: ${parseApiError(ex).message}`);
+        })
+      );
+    });
     batch("careers", "Quá trình công tác", employeeService.upsertCareerHistories);
     batch("rewards", "Khen thưởng", employeeService.upsertRewardDisciplines);
     const salaries = changed("salaries");
@@ -702,8 +791,10 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
         religion: ui.religion.trim(),
         start_date: utcISO(ui.start_date),
         resign_date: utcISO(ui.resign_date),
-        contract_term_months: ui.contract_term_months !== "" && !isIndefinite ? Number(ui.contract_term_months) : null,
-        insurance_months: ui.insurance_months !== "" ? Number(ui.insurance_months) : null,
+        // Thời hạn HĐ / Mức đóng BH / Loại HĐ / STK được đồng bộ từ Lịch sử hợp đồng, Quá trình đóng BH, Tài khoản nhận lương khi lưu
+        contract_term_months: ui.contract_term_months !== "" ? Number(ui.contract_term_months) : null,
+        // Thời gian đóng BH: tự tính từ Ngày tham gia BH đến tháng hiện tại
+        insurance_months: insuranceMonths ?? (ui.insurance_months !== "" ? Number(ui.insurance_months) : null),
         graduation_year: employee.graduation_year ? Number(employee.graduation_year) : null,
         insurance_amount: employee.insurance_amount ? Number(digits(employee.insurance_amount)) : null,
         image_path: "",
@@ -715,7 +806,7 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
       const res = await employeeService.upsertEmployee({ file, employee: employeeToSend });
       const savedId = res?.id || employeeId;
 
-      const hasChanges = Object.keys(toApi).some((k) => lists[k].some((r) => r._dirty));
+      const hasChanges = Object.keys(toApi).some((k) => lists[k].some((r) => r._dirty)) || changedLists.size > 0;
       let failed = [];
       if (savedId) failed = await saveLists(savedId);
       else if (hasChanges) failed = ["các bảng chi tiết (không nhận được mã nhân viên)"];
@@ -867,10 +958,25 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
               <h1 className="m-0 text-[22px] font-bold tracking-tight">{isNew ? "Tạo mới hồ sơ nhân viên" : "Cập nhật hồ sơ nhân viên"}</h1>
             </div>
           </div>
-          <button type="button" className={btnSecondary} onClick={() => window.print()}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
-            In hồ sơ
-          </button>
+          <div className="flex flex-wrap gap-2 items-center">
+            {!isNew && employeeId && (
+              <ProfileExcelActions
+                employeeId={employeeId}
+                getIds={() => [employeeId]}
+                exportName={`HoSo_${employee.attendance_code || employeeId}`}
+                exportSubtitle={`Xuất hồ sơ của ${displayName}`}
+                onImported={() => {
+                  if (dirty && !window.confirm("Dữ liệu đã import. Tải lại hồ sơ sẽ bỏ các thay đổi chưa lưu trên màn hình?")) return;
+                  loadLists(employeeId);
+                  if (onSaved) onSaved(employeeId);
+                }}
+              />
+            )}
+            <button type="button" className={btnSecondary} onClick={() => window.print()}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
+              In hồ sơ
+            </button>
+          </div>
         </div>
       </header>
 
@@ -967,7 +1073,7 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                     </div>
                   </div>
                   <Field label="Ngày sinh" htmlFor="birth_date">
-                    <input type="date" id="birth_date" name="birth_date" value={employee.birth_date} onChange={handleChange} className={inputCls} />
+                    <DateInput name="birth_date" value={employee.birth_date} max={dayjs().format("YYYY-MM-DD")} onChange={(v) => set({ birth_date: v })} style={{ height: 42 }} />
                   </Field>
                   <Field label="Tuổi">
                     <div className="h-[42px] px-3 border border-dashed border-[#D5DAE1] rounded-lg bg-[#F8F9FB] text-sm text-gray-700 flex items-center justify-between">
@@ -1003,7 +1109,7 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                     <input id="citizen_id_number" name="citizen_id_number" inputMode="numeric" value={employee.citizen_id_number} onChange={handleChange} placeholder="12 chữ số" className={inputCls} />
                   </Field>
                   <Field label="Ngày cấp" htmlFor="issue_date">
-                    <input type="date" id="issue_date" name="issue_date" value={employee.issue_date} onChange={handleChange} className={inputCls} />
+                    <DateInput name="issue_date" value={employee.issue_date} onChange={(v) => set({ issue_date: v })} style={{ height: 42 }} />
                   </Field>
                   <Field label="Nơi cấp" htmlFor="issue_place">
                     <input id="issue_place" name="issue_place" value={employee.issue_place} onChange={handleChange} placeholder="VD: Cục CS QLHC về TTXH" className={inputCls} />
@@ -1060,27 +1166,56 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
 
             {/* 2. Học vấn */}
             {activeNav === "s2" && <Section id="s2" n={2} title="Học vấn & chuyên môn" desc="Trình độ, bằng cấp và kỹ năng">
-              <Group>
-                <div className={grid2}>
-                  <Field label="Trình độ học vấn cao nhất" htmlFor="highest_degree">
-                    <StaticSelect id="highest_degree" name="highest_degree" value={employee.highest_degree} items={DEGREES} onChange={handleChange} />
-                  </Field>
-                  <Field label="Chuyên ngành đào tạo" htmlFor="major">
-                    <input id="major" name="major" value={employee.major} onChange={handleChange} placeholder="VD: Quản trị nhân lực" className={inputCls} />
-                  </Field>
-                  <Field label="Trường" htmlFor="school_name">
-                    <input id="school_name" name="school_name" value={employee.school_name} onChange={handleChange} placeholder="Tên trường đào tạo" className={inputCls} />
-                  </Field>
-                  <Field label="Năm tốt nghiệp" htmlFor="graduation_year">
-                    <input type="number" id="graduation_year" name="graduation_year" min="1960" max="2100" value={employee.graduation_year} onChange={handleChange} placeholder="VD: 2020" className={inputCls} />
-                  </Field>
-                </div>
+              <Group title="Bằng cấp, chứng chỉ liên quan" note="Nhập thông tin rồi bấm “Thêm”; bấm “Sửa” ở bảng để chỉnh lại.">
+                <InlineList
+                  rows={lists.educations}
+                  onChange={setList("educations")}
+                  newKey={newRowKey}
+                  emptyDraft={{ degree: "", _other: false, major: "", school: "", graduationYear: "" }}
+                  toDraft={(r) => ({ ...r, _other: !!r.degree && !DEGREES.includes(r.degree), graduationYear: r.graduationYear ? String(r.graduationYear) : "" })}
+                  normalize={(d) => ({ degree: d.degree.trim(), major: d.major.trim(), school: d.school.trim(), graduationYear: d.graduationYear ? Number(d.graduationYear) : null })}
+                  validate={(d) => {
+                    if (!d.degree.trim() && !d.major.trim() && !d.school.trim()) return "Nhập ít nhất Trình độ học vấn/chuyên môn, Chuyên ngành hoặc Trường";
+                    if (d._other && !d.degree.trim()) return "Vui lòng nhập Trình độ học vấn/chuyên môn (Khác)";
+                    if (d.degree.length > 100) return "Trình độ học vấn/chuyên môn tối đa 100 ký tự";
+                    const y = Number(d.graduationYear);
+                    if (d.graduationYear && (!Number.isInteger(y) || y < 1950 || y > 2100)) return "Năm tốt nghiệp không hợp lệ";
+                    return null;
+                  }}
+                  fields={[
+                    {
+                      key: "degree", label: "Trình độ học vấn/chuyên môn",
+                      render: (d, patch) => (
+                        <div className="flex flex-col gap-2">
+                          <select value={d._other ? OTHER : d.degree} className={inputCls}
+                            onChange={(e) => (e.target.value === OTHER ? patch({ _other: true, degree: "" }) : patch({ _other: false, degree: e.target.value }))}>
+                            <option value="">— Chọn —</option>
+                            {DEGREES.map((x) => <option key={x} value={x}>{x}</option>)}
+                            <option value={OTHER}>{OTHER}</option>
+                          </select>
+                          {d._other && (
+                            <input value={d.degree} maxLength={100} onChange={(e) => patch({ degree: e.target.value })} placeholder="Nhập trình độ / chuyên môn" className={inputCls} />
+                          )}
+                        </div>
+                      ),
+                    },
+                    { key: "major", label: "Chuyên ngành", render: (d, patch) => <input value={d.major} maxLength={200} onChange={(e) => patch({ major: e.target.value })} placeholder="VD: Quản trị nhân lực" className={inputCls} /> },
+                    { key: "school", label: "Trường", render: (d, patch) => <input value={d.school} maxLength={200} onChange={(e) => patch({ school: e.target.value })} placeholder="Tên trường đào tạo" className={inputCls} /> },
+                    { key: "graduationYear", label: "Năm tốt nghiệp", render: (d, patch) => <input type="number" min="1950" max="2100" value={d.graduationYear} onChange={(e) => patch({ graduationYear: e.target.value })} placeholder="VD: 2020" className={inputCls} /> },
+                  ]}
+                  columns={[
+                    { label: "Trình độ học vấn/chuyên môn", render: (r) => r.degree || "—" },
+                    { label: "Chuyên ngành", render: (r) => r.major || "—" },
+                    { label: "Trường", render: (r) => r.school || "—" },
+                    { label: "Năm tốt nghiệp", render: (r) => r.graduationYear || "—" },
+                  ]}
+                  gridClass="grid gap-x-5 gap-y-[18px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
+                  emptyTitle="Chưa có bằng cấp nào"
+                  emptyHint="Thêm bằng cấp, chứng chỉ ngoại ngữ, tin học…"
+                />
               </Group>
-              <Group title="Bằng cấp, chứng chỉ liên quan" action={<AddButton onClick={addRow("certificates")}>Thêm chứng chỉ</AddButton>}>
-                <EditableTable {...tableProps("certificates")} columns={certificateCols} emptyTitle="Chưa có bằng cấp nào" emptyHint="Thêm bằng cấp, chứng chỉ ngoại ngữ, tin học…" />
-              </Group>
               <Group>
-                <Field label="Kỹ năng đặc biệt" htmlFor="special_skills" hint="Phân tách các kỹ năng bằng dấu phẩy">
+                <Field label="Năng khiếu" htmlFor="special_skills" hint="Phân tách các năng khiếu bằng dấu phẩy">
                   <input id="special_skills" name="special_skills" value={employee.special_skills} onChange={handleChange} placeholder="VD: Tiếng Anh giao tiếp, Excel nâng cao, lái xe hạng B2" className={inputCls} />
                 </Field>
               </Group>
@@ -1103,9 +1238,20 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                     <FilterSelect id="department_name" name="department_name" value={employee.department_name} options={getOptions("DEPARTMENT")} onChange={handleChange} />
                   </Field>
                   <Field label="Địa điểm làm việc" htmlFor="work_location">
-                    <FilterSelect id="work_location" name="work_location" value={employee.work_location} options={getOptions("WORK_LOCATION")} onChange={handleChange} />
+                    <select id="work_location" value={isLocOther ? LOCATION_OTHER : employee.work_location} onChange={handleLocationChange} className={inputCls}>
+                      <option value="">— Chọn —</option>
+                      {locationOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      <option value={LOCATION_OTHER}>Khác</option>
+                    </select>
                   </Field>
-                  <div className="hidden lg:block" />
+                  {isLocOther ? (
+                    <Field label="Địa điểm khác" htmlFor="work_location_other" required>
+                      <input id="work_location_other" value={employee.work_location} maxLength={100} autoFocus={locOther}
+                        onChange={(e) => set({ work_location: e.target.value })} placeholder="Nhập địa điểm làm việc" className={inputCls} />
+                    </Field>
+                  ) : (
+                    <div className="hidden lg:block" />
+                  )}
                   <Field label="Người quản lý trực tiếp" htmlFor="manager_id">
                     <input id="manager_id" name="manager_id" value={employee.manager_id} onChange={handleChange} placeholder="Mã NV người quản lý" className={inputCls} />
                   </Field>
@@ -1124,33 +1270,91 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                       {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                     </select>
                   </Field>
-                  <Field label="Ngày vào công ty" htmlFor="join_date">
-                    <input type="date" id="join_date" name="join_date" value={employee.join_date} onChange={handleChange} className={inputCls} />
+                  <Field label="Ngày thử việc" htmlFor="join_date">
+                    <DateInput name="join_date" value={employee.join_date} onChange={(v) => set({ join_date: v })} style={{ height: 42 }} />
+                  </Field>
+                  <Field label="Thâm niên">
+                    <div className="h-[42px] px-3 border border-dashed border-[#D5DAE1] rounded-lg bg-[#F8F9FB] text-sm text-gray-700 flex items-center justify-between">
+                      <span>{seniority || "—"}</span>
+                      <span className="text-xs text-[#5B6472]">Tự động tính</span>
+                    </div>
                   </Field>
                   <Field label="Ngày bắt đầu làm việc" htmlFor="start_date">
-                    <input type="date" id="start_date" name="start_date" value={ui.start_date} onChange={handleUiChange} className={inputCls} />
+                    <DateInput name="start_date" value={ui.start_date} onChange={(v) => setUiField({ start_date: v })} style={{ height: 42 }} />
                   </Field>
                   <Field label="Ngày làm việc chính thức" htmlFor="official_date">
-                    <input type="date" id="official_date" name="official_date" value={employee.official_date} onChange={handleChange} className={inputCls} />
+                    <DateInput name="official_date" value={employee.official_date} onChange={(v) => set({ official_date: v })} style={{ height: 42 }} />
                   </Field>
                   <Field label="Ngày nghỉ việc" htmlFor="resign_date" hint={isResigned ? null : "Chỉ nhập khi trạng thái là “Đã nghỉ việc”"}>
-                    <input type="date" id="resign_date" name="resign_date" value={ui.resign_date} onChange={handleUiChange} disabled={!isResigned} className={inputCls} />
+                    <DateInput name="resign_date" value={ui.resign_date} onChange={(v) => setUiField({ resign_date: v })} disabled={!isResigned} style={{ height: 42 }} />
                   </Field>
                 </div>
               </Group>
 
-              <Group title="Hợp đồng lao động">
-                <div className={grid3}>
-                  <Field label="Loại hợp đồng" htmlFor="employment_type" className="sm:col-span-2">
-                    <FilterSelect id="employment_type" name="employment_type" value={employee.employment_type} options={contractOptions} onChange={handleContractChange} />
-                  </Field>
-                  <Field label="Thời hạn hợp đồng" htmlFor="contract_term_months" hint={isIndefinite ? "Không áp dụng cho HĐ không xác định thời hạn" : null}>
-                    <Suffix unit="tháng">
-                      <input type="number" min="1" id="contract_term_months" name="contract_term_months" placeholder="0"
-                        value={ui.contract_term_months} onChange={handleUiChange} disabled={isIndefinite} className={`${inputCls} pr-14`} />
-                    </Suffix>
-                  </Field>
-                </div>
+              <Group title="Hợp đồng lao động" note="Chọn hợp đồng, loại, thời hạn và tệp đính kèm rồi bấm “Thêm” — mỗi hợp đồng là 1 dòng trong Lịch sử hợp đồng.">
+                <InlineList
+                  rows={lists.contracts}
+                  onChange={setList("contracts")}
+                  newKey={newRowKey}
+                  emptyDraft={{ name: "", termType: "", fromDate: "", toDate: "", filePath: "", fileName: "" }}
+                  toDraft={(r) => ({ ...r, fromDate: r.fromDate || "", toDate: r.toDate || "", filePath: r.filePath || "", fileName: r.fileName || "" })}
+                  normalize={(d) => ({ ...d, fromDate: d.termType === "FIXED" ? d.fromDate : "", toDate: d.termType === "FIXED" ? d.toDate : "" })}
+                  validate={(d) => {
+                    if (d.termType === "FIXED") {
+                      if (!!d.fromDate !== !!d.toDate) return "Vui lòng chọn đủ Thời hạn hợp đồng từ ngày → đến ngày";
+                      if (d.fromDate && d.toDate < d.fromDate) return "Thời hạn đến ngày phải sau từ ngày";
+                    }
+                    return null;
+                  }}
+                  fields={[
+                    {
+                      key: "name", label: "Hợp đồng", required: true,
+                      render: (d, patch) => (
+                        <select value={d.name} onChange={(e) => patch({ name: e.target.value })} className={inputCls}>
+                          <option value="">— Chọn hợp đồng —</option>
+                          {contractChoices.map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      ),
+                    },
+                    {
+                      key: "termType", label: "Loại", required: true,
+                      render: (d, patch) => (
+                        <select value={d.termType}
+                          onChange={(e) => patch(e.target.value === "INDEFINITE" ? { termType: e.target.value, fromDate: "", toDate: "" } : { termType: e.target.value })}
+                          className={inputCls}>
+                          <option value="">— Chọn loại —</option>
+                          <option value="FIXED">{TERM_LABEL.FIXED}</option>
+                          <option value="INDEFINITE">{TERM_LABEL.INDEFINITE}</option>
+                        </select>
+                      ),
+                    },
+                    {
+                      key: "term", label: "Thời hạn hợp đồng", className: "lg:col-span-2",
+                      render: (d, patch) => (
+                        <div className="flex items-center gap-2">
+                          <DateInput value={d.fromDate} max={d.toDate || undefined} disabled={d.termType !== "FIXED"} placeholder="Từ ngày"
+                            onChange={(v) => patch({ fromDate: v })} style={{ height: 42 }} />
+                          <span className="text-[#5B6472]">→</span>
+                          <DateInput value={d.toDate} min={d.fromDate || undefined} disabled={d.termType !== "FIXED"} placeholder="Đến ngày"
+                            onChange={(v) => patch({ toDate: v })} style={{ height: 42 }} />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "file", label: "Tệp đính kèm",
+                      render: (d, patch) => <FileField path={d.filePath} name={d.fileName} onChange={(f) => patch({ filePath: f?.path || "", fileName: f?.name || "" })} />,
+                    },
+                  ]}
+                  columns={[
+                    { label: "Hợp đồng", render: (r) => r.name },
+                    { label: "Loại", render: (r) => TERM_LABEL[r.termType] || r.termType || "—" },
+                    { label: "Thời hạn hợp đồng", render: (r) => (r.termType === "FIXED" && r.fromDate ? `${fmtVN(r.fromDate)} → ${fmtVN(r.toDate)}` : "—") },
+                    { label: "Tệp đính kèm", render: (r) => <FileLink path={r.filePath} name={r.fileName} /> },
+                  ]}
+                  gridClass="grid gap-x-5 gap-y-[18px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-6"
+                  emptyTitle="Chưa có hợp đồng"
+                  emptyHint="Lịch sử hợp đồng của nhân viên hiển thị tại đây"
+                />
               </Group>
 
               <Group title="Mức lương" action={<AddButton onClick={addRow("salaries")}>Thêm mức lương</AddButton>}>
@@ -1175,25 +1379,60 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                     <StaticSelect id="insurance_status" name="insurance_status" value={employee.insurance_status} items={INSURANCE_STATUS} onChange={handleChange} />
                   </Field>
                   <Field label="Ngày tham gia BH" htmlFor="insurance_date">
-                    <input type="date" id="insurance_date" name="insurance_date" value={employee.insurance_date} onChange={handleChange} className={inputCls} />
+                    <MonthInput name="insurance_date" value={insuranceMonth} onChange={(v) => set({ insurance_date: v ? `${v}-01` : "" })} style={{ height: 42 }} />
                   </Field>
-                  <Field label="Thời gian đóng BH" htmlFor="insurance_months">
-                    <Suffix unit="tháng">
-                      <input type="number" min="0" id="insurance_months" name="insurance_months" placeholder="0"
-                        value={ui.insurance_months} onChange={handleUiChange} className={`${inputCls} pr-14`} />
-                    </Suffix>
-                  </Field>
-                  <Field label="Mức đóng" htmlFor="insurance_amount">
-                    <Suffix unit="VND">
-                      <input inputMode="numeric" id="insurance_amount" name="insurance_amount" placeholder="0"
-                        value={formatMoney(employee.insurance_amount)} onChange={(e) => set({ insurance_amount: digits(e.target.value) })}
-                        className={`${inputCls} pr-14 text-right tabular-nums`} />
-                    </Suffix>
+                  <Field label="Thời gian đóng BH">
+                    <div className="h-[42px] px-3 border border-dashed border-[#D5DAE1] rounded-lg bg-[#F8F9FB] text-sm text-gray-700 flex items-center justify-between">
+                      <span>{insuranceMonths != null ? `${insuranceMonths} tháng` : "—"}</span>
+                      <span className="text-xs text-[#5B6472]">Tự động tính</span>
+                    </div>
                   </Field>
                   <Field label="Nơi đăng ký KCB ban đầu" htmlFor="kcb_place">
                     <input id="kcb_place" name="kcb_place" value={employee.kcb_place} onChange={handleChange} placeholder="Tên bệnh viện / phòng khám" className={inputCls} />
                   </Field>
                 </div>
+              </Group>
+
+              <Group title="Quá trình đóng BH" note="Nhập mức đóng và thời gian rồi bấm “Thêm”. Mức đóng hiện tại lấy theo dòng có thời gian bắt đầu gần nhất.">
+                <InlineList
+                  rows={lists.insuranceHistories}
+                  onChange={setList("insuranceHistories")}
+                  newKey={newRowKey}
+                  emptyDraft={{ amount: "", startMonth: "", endMonth: "", reason: "", filePath: "", fileName: "" }}
+                  toDraft={(r) => ({ ...r, amount: digits(r.amount), endMonth: r.endMonth || "", reason: r.reason || "", filePath: r.filePath || "", fileName: r.fileName || "" })}
+                  normalize={(d) => ({ ...d, amount: Number(digits(d.amount)) || 0, reason: d.reason.trim() })}
+                  validate={(d) => {
+                    if (!(Number(digits(d.amount)) > 0)) return "Mức đóng phải lớn hơn 0";
+                    if (d.endMonth && d.endMonth < d.startMonth) return "Thời gian kết thúc phải sau thời gian bắt đầu";
+                    if (d.reason.length > 500) return "Lý do thay đổi tối đa 500 ký tự";
+                    return null;
+                  }}
+                  fields={[
+                    {
+                      key: "amount", label: "Mức đóng", required: true,
+                      render: (d, patch) => (
+                        <Suffix unit="VND">
+                          <input inputMode="numeric" placeholder="0" value={formatMoney(d.amount)} onChange={(e) => patch({ amount: digits(e.target.value) })}
+                            className={`${inputCls} pr-14 text-right tabular-nums`} />
+                        </Suffix>
+                      ),
+                    },
+                    { key: "startMonth", label: "Thời gian bắt đầu", required: true, render: (d, patch) => <MonthInput value={d.startMonth} max={d.endMonth || undefined} onChange={(v) => patch({ startMonth: v })} style={{ height: 42 }} /> },
+                    { key: "endMonth", label: "Thời gian kết thúc", render: (d, patch) => <MonthInput value={d.endMonth} min={d.startMonth || undefined} onChange={(v) => patch({ endMonth: v })} style={{ height: 42 }} /> },
+                    { key: "reason", label: "Lý do thay đổi", render: (d, patch) => <input value={d.reason} maxLength={500} onChange={(e) => patch({ reason: e.target.value })} placeholder="VD: Tăng lương" className={inputCls} /> },
+                    { key: "file", label: "Tệp đính kèm", render: (d, patch) => <FileField path={d.filePath} name={d.fileName} onChange={(f) => patch({ filePath: f?.path || "", fileName: f?.name || "" })} /> },
+                  ]}
+                  columns={[
+                    { label: "Mức đóng", className: "text-right tabular-nums", render: (r) => `${formatMoney(r.amount)} VND` },
+                    { label: "Thời gian bắt đầu", render: (r) => fmtMonth(r.startMonth) },
+                    { label: "Thời gian kết thúc", render: (r) => fmtMonth(r.endMonth) || "—" },
+                    { label: "Lý do thay đổi", render: (r) => r.reason || "—" },
+                    { label: "Tệp đính kèm", render: (r) => <FileLink path={r.filePath} name={r.fileName} /> },
+                  ]}
+                  gridClass="grid gap-x-5 gap-y-[18px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-6"
+                  emptyTitle="Chưa có quá trình đóng BH"
+                  emptyHint="Thêm mức đóng bảo hiểm theo từng giai đoạn"
+                />
               </Group>
 
               <Group title="Bảo hiểm sức khỏe">
@@ -1202,7 +1441,7 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                     <input id="health_insurance" name="health_insurance" value={employee.health_insurance} onChange={handleChange} placeholder="Tên gói / nhà cung cấp" className={inputCls} />
                   </Field>
                   <Field label="Hiệu lực đến" htmlFor="health_insur_expire">
-                    <input type="date" id="health_insur_expire" name="health_insur_expire" value={employee.health_insur_expire} onChange={handleChange} className={inputCls} />
+                    <DateInput name="health_insur_expire" value={employee.health_insur_expire} onChange={(v) => set({ health_insur_expire: v })} style={{ height: 42 }} />
                   </Field>
                 </div>
               </Group>
@@ -1217,19 +1456,14 @@ function EmployeeForm({ profile = null, isNew = !profile, onSaved }) {
                   <span className="text-sm font-semibold text-gray-900">Người phụ thuộc</span>
                   <AddButton onClick={addRow("dependents")}>Thêm người phụ thuộc</AddButton>
                 </div>
-                <EditableTable name="dependents" rows={lists.dependents} onChange={setList("dependents")} onRemove={removeRow("dependents")}
-                  columns={dependentCols} emptyTitle="Chưa có người phụ thuộc" emptyHint="Dùng để tính giảm trừ gia cảnh" />
+                <EditableTable {...tableProps("dependents")} columns={dependentCols}
+                  emptyTitle="Chưa có người phụ thuộc" emptyHint="Dùng để tính giảm trừ gia cảnh" />
               </Group>
 
-              <Group title="Tài khoản nhận lương">
-                <div className={grid2}>
-                  <Field label="Số tài khoản" htmlFor="bank_account">
-                    <input id="bank_account" name="bank_account" inputMode="numeric" value={employee.bank_account} onChange={handleChange} placeholder="Số tài khoản ngân hàng" className={inputCls} />
-                  </Field>
-                  <Field label="Ngân hàng" htmlFor="bank_name">
-                    <StaticSelect id="bank_name" name="bank_name" value={employee.bank_name} items={BANKS} onChange={handleChange} placeholder="— Chọn ngân hàng —" />
-                  </Field>
-                </div>
+              <Group title="Tài khoản nhận lương" action={<AddButton onClick={addRow("bankAccounts")}>Thêm tài khoản</AddButton>}
+                note="Một nhân viên có thể có nhiều số tài khoản; tài khoản đầu tiên là tài khoản nhận lương chính.">
+                <EditableTable {...tableProps("bankAccounts")} columns={bankCols}
+                  emptyTitle="Chưa có tài khoản" emptyHint="Bấm “+ Thêm tài khoản” để thêm số tài khoản nhận lương" />
               </Group>
             </Section>}
 
