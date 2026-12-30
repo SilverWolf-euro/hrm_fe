@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import EmployeeAttendanceMonthView from "./EmployeeAttendanceMonthView";
 // import { searchWorkLocation } from "../services/workLocationService";
 import employeeService from "../services/employeeService";
+import { SearchInput } from "../components/ui";
+import { containsFold } from "../utils/text";
 
 // Hàm chuyển đổi dữ liệu từ API về format bảng
 function convertApiDataToTable(apiData, year, month) {
@@ -220,6 +222,7 @@ export default function AttendanceScreen() {
   // Khu vực: Văn phòng (2), Nhà máy (4)
   const [area, setArea] = useState("Văn phòng");
   const [data, setData] = useState([]);
+  const [keyword, setKeyword] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [selected, setSelected] = useState(null);
   const [showEmpCalendar, setShowEmpCalendar] = useState(false);
@@ -227,6 +230,11 @@ export default function AttendanceScreen() {
   const navigate = useNavigate();
 
   const days = getDaysInMonth(year, month);
+
+  // Lọc theo Mã NV / Họ và tên; giữ empIdx gốc vì các popup tra cứu theo vị trí trong data
+  const visibleRows = data
+    .map((emp, empIdx) => ({ emp, empIdx }))
+    .filter(({ emp }) => containsFold(emp.employeeId, keyword) || containsFold(emp.employeeName, keyword));
 
   // Hàm fetch dữ liệu từ API (gọi qua service)
   const fetchAttendance = async (month, year, area) => {
@@ -344,6 +352,9 @@ export default function AttendanceScreen() {
         <button className="bg-blue-600 text-white px-4 py-2 rounded" onClick={handleSync}>Đồng bộ</button>
         <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={handleDownload}>Tải file</button>
         <button className="bg-slate-800 text-white px-4 py-2 rounded" onClick={handleSummary}>Tổng hợp công</button>
+        {data.length > 1 && (
+          <SearchInput value={keyword} onChange={setKeyword} placeholder="Tìm theo Mã NV hoặc Họ và tên..." />
+        )}
       </div>
       {data.length === 1 ? (
         <EmployeeAttendanceMonthView
@@ -384,9 +395,14 @@ export default function AttendanceScreen() {
             </tr>
           </thead>
           <tbody>
-            {data.map((emp, empIdx) => (
+            {visibleRows.length === 0 && keyword.trim() && (
+              <tr>
+                <td className="border px-2 py-4 text-gray-500" colSpan={days.length + 3}>Không tìm thấy nhân viên phù hợp</td>
+              </tr>
+            )}
+            {visibleRows.map(({ emp, empIdx }, rowIdx) => (
               <tr key={emp.employeeId}>
-                <td className="border px-2 py-1 text-center sticky left-0 bg-white z-10" style={{ width: 50, minWidth: 50, maxWidth: 50 }}>{empIdx + 1}</td>
+                <td className="border px-2 py-1 text-center sticky left-0 bg-white z-10" style={{ width: 50, minWidth: 50, maxWidth: 50 }}>{rowIdx + 1}</td>
                 <td
                   className="border px-2 py-1 font-bold text-blue-700 underline cursor-pointer hover:text-blue-900 sticky bg-white z-10"
                   style={{ left: 50, width: 80, minWidth: 80, maxWidth: 80 }}

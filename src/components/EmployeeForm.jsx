@@ -159,8 +159,8 @@ const toProfileApi = {
 /* ---------------------------------- helpers --------------------------------- */
 
 const fmtDate = (d) => (d ? dayjs(d).format("YYYY-MM-DD") : "");
-const utcISO = (d) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : null); // như form cũ (bảng employee, phụ cấp)
-const localISO = (d) => (d ? dayjs(d).toISOString() : null); // như form cũ (các bảng con)
+// Ngày gửi API luôn là 00:00 UTC: dùng giờ địa phương (+7) sẽ lùi về 17:00 hôm trước → BE lưu thiếu 1 ngày
+const utcISO = (d) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : null);
 const digits = (v) => String(v ?? "").replace(/\D/g, "");
 const formatMoney = (v) => (digits(v) ? Number(digits(v)).toLocaleString("vi-VN") : "");
 const calcAge = (birth) => {
@@ -191,12 +191,12 @@ const fromApi = {
 
 // Ánh xạ dòng trong bảng -> payload API (giữ nguyên như form cũ)
 const toApi = {
-  relatives: (r, employee_id, now) => ({ id: r.id ?? null, employee_id, full_name: r.full_name, birth_date: r.birth_date ? dayjs(r.birth_date).toISOString() : "", relationship: r.relationship, gender: r.gender, created_at: now, updated_at: now }),
+  relatives: (r, employee_id, now) => ({ id: r.id ?? null, employee_id, full_name: r.full_name, birth_date: utcISO(r.birth_date), relationship: r.relationship, gender: r.gender, created_at: now, updated_at: now }),
   emergencyContacts: (r, employee_id) => ({ id: r.id ?? null, employee_id, full_name: r.full_name, relationship: r.relationship, phone: r.phone }),
-  salaries: (r, employee_id) => ({ id: r.id ?? null, employee_id, type: r.type, amount_old: Number(digits(r.amount_old)), amount_new: Number(digits(r.amount_new)), start_date: localISO(r.start_date) }),
+  salaries: (r, employee_id) => ({ id: r.id ?? null, employee_id, type: r.type, amount_old: Number(digits(r.amount_old)), amount_new: Number(digits(r.amount_new)), start_date: utcISO(r.start_date) }),
   allowances: (r, employee_id) => ({ id: r.id ?? "", employee_id, type: r.type, amount_new: Number(digits(r.amount)) || 0, currency: r.currency, end_date: utcISO(r.date) }),
-  careers: (r, employee_id) => ({ id: r.id ?? null, employee_id, position: r.position, department: r.department, rank: r.rank, start_date: localISO(r.start_date), end_date: localISO(r.end_date) }),
-  rewards: (r, employee_id) => ({ id: r.id ?? null, employee_id, type: r.type, description: r.description, title: r.title, decision_form: r.decision_form, effective_date: localISO(r.effective_date), expiry_date: localISO(r.expiry_date) }),
+  careers: (r, employee_id) => ({ id: r.id ?? null, employee_id, position: r.position, department: r.department, rank: r.rank, start_date: utcISO(r.start_date), end_date: utcISO(r.end_date) }),
+  rewards: (r, employee_id) => ({ id: r.id ?? null, employee_id, type: r.type, description: r.description, title: r.title, decision_form: r.decision_form, effective_date: utcISO(r.effective_date), expiry_date: utcISO(r.expiry_date) }),
 };
 
 // API xóa từng loại (chứng chỉ chưa có API xóa)
