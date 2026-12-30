@@ -70,6 +70,7 @@ export default function WorkShiftSummary() {
     if (!employees[item.emp_id]) {
       employees[item.emp_id] = {
         emp_id: item.emp_id,
+        employee_code: item.employee_code || item.emp_id,
         full_name: item.full_name,
         shifts: {},
         workShiftIds: {},
@@ -176,7 +177,7 @@ export default function WorkShiftSummary() {
                   <td className="border px-4 py-2 align-top text-left whitespace-nowrap">
                     <span className="font-medium text-base">{emp.full_name}</span>
                     <br />
-                    <span className="text-xs text-gray-500">{emp.emp_id}</span>
+                    <span className="text-xs text-gray-500">{emp.employee_code}</span>
                   </td>
                   {days.map(d => {
                     const shiftCode = emp.shifts[d.format("YYYY-MM-DD")] || "";
